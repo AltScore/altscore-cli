@@ -3,6 +3,7 @@ package cmd
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"strings"
 
 	"github.com/AltScore/altscore-cli/internal/client"
@@ -50,6 +51,17 @@ func mutateAndAutosaveV2(
 	workflowID, lockToken, clientID string,
 	mutate func(wf map[string]any) error,
 ) (json.RawMessage, error) {
+	return mutateAndAutosaveV2WithTasks(c, workflowID, lockToken, clientID,
+		func(wf map[string]any) (map[string]any, error) { return nil, mutate(wf) })
+}
+
+// mutate may return task bodies keyed by alias; the autosave co-persists them as new task
+// versions BEFORE the graph, under the same lock (a body equal to the latest is a no-op).
+func mutateAndAutosaveV2WithTasks(
+	c *client.Client,
+	workflowID, lockToken, clientID string,
+	mutate func(wf map[string]any) (map[string]any, error),
+) (json.RawMessage, error) {
 	wf, err := fetchWorkflowV2(c, workflowID)
 	if err != nil {
 		return nil, err
@@ -72,11 +84,15 @@ func mutateAndAutosaveV2(
 		defer releaseWfv2Lock(c, alias, tok)
 	}
 
-	if err := mutate(wf); err != nil {
+	inlineTasks, err := mutate(wf)
+	if err != nil {
 		return nil, err
 	}
 
 	saveBody := map[string]any{"lockToken": lockToken}
+	if len(inlineTasks) > 0 {
+		saveBody["tasks"] = inlineTasks
+	}
 	for _, k := range []string{
 		"label", "description", "nodes", "edges", "notes",
 		"inputVariables", "customVariables", "config",
@@ -612,7 +628,12 @@ func makeWfv2SetMappingCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "set-mapping <workflow-id>",
 		Short: "Set or clear an input mapping on a node",
-		Long: `Set node.data.input_mappings[--input-name] = --expression on a node.
+		Long: `Set inputMappings[--input-name] = --expression on a node.
+
+The mapping that RUNS lives on the node's backing task; node.data.inputMappings is only
+the builder canvas copy. This command writes both in one autosave: the task gets a new
+version (a DRAFT runs its latest task version) and the canvas copy is kept in step. A
+node with no taskAlias only has the canvas copy, which never runs, so it warns.
 
 Expression syntax (variable system scopes):
   inputs.<name>
@@ -643,31 +664,7 @@ Use --clear to remove the mapping instead.`,
 			if err != nil {
 				return err
 			}
-			mutate := func(wf map[string]any) error {
-				nodes := asSlice(wf["nodes"])
-				for i, n := range nodes {
-					nm, _ := n.(map[string]any)
-					if id, _ := nm["nodeId"].(string); id == nodeID {
-						data := asMap(nm["data"])
-						mappings := asMap(data["inputMappings"])
-						if clear {
-							if _, ok := mappings[inputName]; !ok {
-								return fmt.Errorf("mapping %q not found on node %q", inputName, nodeID)
-							}
-							delete(mappings, inputName)
-						} else {
-							mappings[inputName] = expression
-						}
-						data["inputMappings"] = mappings
-						nm["data"] = data
-						nodes[i] = nm
-						wf["nodes"] = nodes
-						return nil
-					}
-				}
-				return fmt.Errorf("nodeId %q not found", nodeID)
-			}
-			result, err := mutateAndAutosaveV2(c, args[0], lockToken, clientID, mutate)
+			result, err := setNodeMapping(c, cmd.ErrOrStderr(), args[0], lockToken, clientID, nodeID, inputName, expression, clear)
 			if err != nil {
 				return err
 			}
@@ -681,4 +678,95 @@ Use --clear to remove the mapping instead.`,
 	cmd.Flags().BoolVar(&clear, "clear", false, "remove the mapping instead of setting it")
 	addLockFlags(cmd, &lockToken, &clientID)
 	return cmd
+}
+
+func fetchTaskV2(c *client.Client, alias string) (map[string]any, error) {
+	raw, _, err := c.Do("GET", "borrower_central", "/v2/tasks/"+alias, nil)
+	if err != nil {
+		return nil, err
+	}
+	var task map[string]any
+	if err := json.Unmarshal(raw, &task); err != nil {
+		return nil, fmt.Errorf("parse task %q: %w", alias, err)
+	}
+	return task, nil
+}
+
+// A version write replaces the whole body, so the GET response goes back in full minus
+// what the server assigns or derives (the version endpoint takes the alias from its path).
+func taskBodyForNewVersion(task map[string]any) map[string]any {
+	drop := map[string]bool{
+		"id": true, "taskId": true, "alias": true, "version": true, "isLatest": true,
+		"previousVersionId": true, "createdAt": true, "updatedAt": true, "tenant": true,
+		"versions": true, "derivedSchema": true, "derivedPdfSources": true,
+	}
+	body := make(map[string]any, len(task))
+	for k, v := range task {
+		if !drop[k] {
+			body[k] = v
+		}
+	}
+	return body
+}
+
+// setNodeMapping writes the mapping to the node's task (a new version, co-persisted by the
+// autosave) and to its canvas copy, so the builder shows what runs.
+func setNodeMapping(c *client.Client, errOut io.Writer, workflowID, lockToken, clientID, nodeID, inputName, expression string, clear bool) (json.RawMessage, error) {
+	var taskAlias string
+	mutate := func(wf map[string]any) (map[string]any, error) {
+		nodes := asSlice(wf["nodes"])
+		for i, n := range nodes {
+			nm, _ := n.(map[string]any)
+			if id, _ := nm["nodeId"].(string); id != nodeID {
+				continue
+			}
+			taskAlias, _ = nm["taskAlias"].(string)
+			var task map[string]any
+			if taskAlias != "" {
+				var err error
+				if task, err = fetchTaskV2(c, taskAlias); err != nil {
+					return nil, fmt.Errorf("read task %q behind node %q: %w", taskAlias, nodeID, err)
+				}
+			}
+			data := asMap(nm["data"])
+			mappings := asMap(data["inputMappings"])
+			taskMappings := asMap(task["inputMappings"])
+			if clear {
+				_, onCanvas := mappings[inputName]
+				_, onTask := taskMappings[inputName]
+				if !onCanvas && !onTask {
+					return nil, fmt.Errorf("mapping %q not found on node %q", inputName, nodeID)
+				}
+				delete(mappings, inputName)
+				delete(taskMappings, inputName)
+			} else {
+				mappings[inputName] = expression
+				taskMappings[inputName] = expression
+			}
+			data["inputMappings"] = mappings
+			nm["data"] = data
+			nodes[i] = nm
+			wf["nodes"] = nodes
+			if task == nil {
+				fmt.Fprintf(errOut, "# WARNING: node %q has no taskAlias, so only its canvas copy was updated; "+
+					"a run reads the task's inputMappings, so this mapping does not run.\n", nodeID)
+				return nil, nil
+			}
+			task["inputMappings"] = taskMappings
+			return map[string]any{taskAlias: taskBodyForNewVersion(task)}, nil
+		}
+		return nil, fmt.Errorf("nodeId %q not found", nodeID)
+	}
+	result, err := mutateAndAutosaveV2WithTasks(c, workflowID, lockToken, clientID, mutate)
+	if err != nil {
+		return nil, err
+	}
+	var saved struct {
+		SkippedTasks []string `json:"skippedTasks"`
+	}
+	if json.Unmarshal(result, &saved) == nil && taskAlias != "" && contains(saved.SkippedTasks, taskAlias) {
+		fmt.Fprintf(errOut, "# WARNING: the server skipped task %q (no persisted task with that alias); "+
+			"only the canvas copy changed, so this mapping does not run.\n", taskAlias)
+	}
+	return result, nil
 }
