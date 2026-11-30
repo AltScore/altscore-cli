@@ -197,6 +197,8 @@ For "Create a workflow that does X" — or "Update workflow Y to do Z" — use `
 
 Use `--diff` to preview changes against the current tenant state before mutating. Pairs well with the UPDATE path — see exactly what version-bump will change before pulling the trigger. The diff renders structural deltas on metadata, nodes (added/removed/changed, matched by task alias), edges, input/customVariables, and any entity-scope conflicts the apply would touch. Read-only: no `/v2/tasks` POSTs, no `/v2/workflows` mutations, no entity PATCHes. Mutually exclusive with `--dry-run` and `--publish`.
 
+**inputMappings: what runs vs what the canvas shows.** A node's mappings live on its backing task (what a run executes) and are mirrored in `node.data.inputMappings` (the builder canvas copy, never read at run time). The two can drift: older Hub saves and older `set-mapping` wrote only the copy. `--diff` compares against the task, so a canvas-only key no longer shows as `- inputMappings.<k>`; drift is listed after the diff under `! canvas drift` and never counts as a change. `export --format apply-spec` carries the task's mappings and prints a `# NOTE` on stderr for drifted nodes. A key marked `(canvas only, never runs)` did NOT run before: add it to the spec only if it should start running, and say so to the user, because that changes the workflow's behaviour.
+
 **Create vs update semantics.** apply resolves the target by alias:
 
 - `spec.alias` if set, otherwise `slugifyWorkflowLabel(spec.label)`. **Always set `alias`.** Without it the label is the workflow's identity: relabel it and apply creates a second workflow instead of updating the first. apply warns on every run that lacks one and prints the slug to paste in; a future release requires it.
@@ -654,7 +656,7 @@ altscore workflows-v2 lock release my-wf --lock-token "$TOKEN"
 | `remove-edge <id>` | By `--id` or by `--source` + `--target` |
 | `set-variable <id>` | `--scope input\|custom`, `--name`, `--type`, `--default <json>`, `--required` |
 | `unset-variable <id>` | Remove by `--scope` + `--name` |
-| `set-mapping <id>` | Wire a node input: `--node-id`, `--input-name`, `--expression`. Use `--clear` to remove |
+| `set-mapping <id>` | Wire a node input: `--node-id`, `--input-name`, `--expression`. Use `--clear` to remove. Writes the node's task (new version, so it runs) and the canvas copy in one autosave |
 
 Both `--lock-token` (caller-managed) and `--client-id` (auto-acquire/release) are supported.
 

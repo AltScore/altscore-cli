@@ -55,6 +55,27 @@ func diffWorkflow(c *client.Client, cmd *cobra.Command, spec *composeSpec, assem
 		return fmt.Errorf("diff: parse current workflow %s: %w", existingID, err)
 	}
 
+	// node.data.inputMappings is only the canvas copy; the runtime executes the task
+	// record's. The Hub and set-mapping used to write the copy alone, so the two drift,
+	// and diffing the copy reported mappings the spec "removes" that never ran.
+	runMappings, err := liveTaskMappings(c, existingID)
+	if err != nil {
+		fmt.Fprintf(cmd.ErrOrStderr(),
+			"# WARNING: could not read the live task bodies (%v); inputMappings are compared "+
+				"against the canvas copy, which can differ from what runs.\n", err)
+		runMappings = nil
+	}
+	currMappings := func(n map[string]any) map[string]any {
+		if runMappings != nil {
+			if alias, _ := n["taskAlias"].(string); alias != "" {
+				if m, ok := runMappings[alias]; ok {
+					return m
+				}
+			}
+		}
+		return readNodeMappings(n)
+	}
+
 	shortID := existingID
 	if len(shortID) > 8 {
 		shortID = shortID[:8]
@@ -85,7 +106,7 @@ func diffWorkflow(c *client.Client, cmd *cobra.Command, spec *composeSpec, assem
 
 	specNodes := indexNodesBy(toMapSlice(assembled["nodes"]), keyFn)
 	currNodes := indexNodesBy(toMapSlice(current["nodes"]), keyFn)
-	added, removed, changed := diffNodeIndex(specNodes, currNodes)
+	added, removed, changed := diffNodeIndex(specNodes, currNodes, currMappings)
 	for _, key := range added {
 		n := specNodes[key]
 		typ, _ := n["type"].(string)
@@ -104,7 +125,7 @@ func diffWorkflow(c *client.Client, cmd *cobra.Command, spec *composeSpec, assem
 		fmt.Fprintf(&buf, "  ~ nodes[]: %s (%s) -- %s\n", quoteName(key), typ, strings.Join(ch.fields, ", "))
 		if contains(ch.fields, "inputMappings") {
 			diffMappings(&buf, "      ", "inputMappings",
-				readNodeMappings(specNodes[key]), readNodeMappings(currNodes[key]))
+				readNodeMappings(specNodes[key]), currMappings(currNodes[key]))
 		}
 		changes++
 	}
@@ -141,6 +162,9 @@ func diffWorkflow(c *client.Client, cmd *cobra.Command, spec *composeSpec, assem
 		fmt.Fprintf(out, "~ workflow %s (id=%s)\n", quoteName(targetAlias), shortID)
 		out.Write([]byte(buf.String()))
 	}
+	if runMappings != nil {
+		printCanvasMappingDrift(out, specNodes, currNodes, runMappings)
+	}
 
 	printScopeConflicts(out, c, spec, targetAlias)
 	return nil
@@ -171,7 +195,7 @@ func indexNodesBy(nodes []map[string]any, keyFn func(map[string]any) string) map
 	return out
 }
 
-func diffNodeIndex(spec, current map[string]map[string]any) (added, removed []string, changed []nodeChange) {
+func diffNodeIndex(spec, current map[string]map[string]any, currMappings func(map[string]any) map[string]any) (added, removed []string, changed []nodeChange) {
 	for k := range spec {
 		if _, has := current[k]; !has {
 			added = append(added, k)
@@ -194,7 +218,7 @@ func diffNodeIndex(spec, current map[string]map[string]any) (added, removed []st
 				fields = append(fields, f)
 			}
 		}
-		if !reflect.DeepEqual(readNodeMappings(sn), readNodeMappings(cn)) {
+		if !sameMappings(readNodeMappings(sn), currMappings(cn)) {
 			fields = append(fields, "inputMappings")
 		}
 		if len(fields) > 0 {
@@ -567,4 +591,106 @@ func readNodeMappings(n map[string]any) map[string]any {
 		return m
 	}
 	return nil
+}
+
+// An absent mapping set and an empty one run the same.
+func sameMappings(a, b map[string]any) bool {
+	if len(a) == 0 && len(b) == 0 {
+		return true
+	}
+	return reflect.DeepEqual(a, b)
+}
+
+// The export bundle resolves task bodies the way a run does (a DRAFT floats on the
+// latest task version, a published one honours its pins), so its inputMappings are
+// what executes. Keyed by task alias; a task with none maps to an empty set.
+func liveTaskMappings(c *client.Client, workflowID string) (map[string]map[string]any, error) {
+	raw, _, err := c.Do("GET", "borrower_central", "/v2/workflows/"+workflowID+"/export", nil)
+	if err != nil {
+		return nil, err
+	}
+	var bundle struct {
+		Tasks []map[string]any `json:"tasks"`
+	}
+	if err := json.Unmarshal(raw, &bundle); err != nil {
+		return nil, fmt.Errorf("parse export bundle: %w", err)
+	}
+	out := make(map[string]map[string]any, len(bundle.Tasks))
+	for _, t := range bundle.Tasks {
+		alias, _ := t["alias"].(string)
+		if alias == "" {
+			continue
+		}
+		m, _ := t["inputMappings"].(map[string]any)
+		if m == nil {
+			m = map[string]any{}
+		}
+		out[alias] = m
+	}
+	return out, nil
+}
+
+// canvasMappingDrift lists, per mapping key, where the canvas copy disagrees with the
+// task record that runs: shown-but-not-run, run-but-not-shown, or a different source.
+func canvasMappingDrift(canvas, runs map[string]any) []string {
+	keys := map[string]bool{}
+	for k := range canvas {
+		keys[k] = true
+	}
+	for k := range runs {
+		keys[k] = true
+	}
+	var lines []string
+	for _, k := range sortedKeys(keys) {
+		cv, cHas := canvas[k]
+		rv, rHas := runs[k]
+		switch {
+		case cHas && !rHas:
+			lines = append(lines, fmt.Sprintf("inputMappings.%s: %s (canvas only, never runs)", k, briefVal(cv)))
+		case !cHas && rHas:
+			lines = append(lines, fmt.Sprintf("inputMappings.%s: %s (runs, not shown on the canvas)", k, briefVal(rv)))
+		case !reflect.DeepEqual(cv, rv):
+			lines = append(lines, fmt.Sprintf("inputMappings.%s: canvas %s, runs %s", k, briefVal(cv), briefVal(rv)))
+		}
+	}
+	return lines
+}
+
+// Informational, never counted as a change: apply writes the task and the canvas copy
+// from the spec, so whatever the canvas showed beyond the task disappears from the
+// builder without changing a run.
+func printCanvasMappingDrift(out io.Writer, specNodes, currNodes map[string]map[string]any, runMappings map[string]map[string]any) {
+	header := false
+	keys := make([]string, 0, len(currNodes))
+	for k := range currNodes {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		if _, kept := specNodes[key]; !kept {
+			continue
+		}
+		cn := currNodes[key]
+		alias, _ := cn["taskAlias"].(string)
+		runs, ok := runMappings[alias]
+		if !ok {
+			continue
+		}
+		data, _ := cn["data"].(map[string]any)
+		canvas, _ := data["inputMappings"].(map[string]any)
+		lines := canvasMappingDrift(canvas, runs)
+		if len(lines) == 0 {
+			continue
+		}
+		if !header {
+			fmt.Fprintf(out, "! canvas drift: these nodes' builder view of inputMappings differs from the task that runs.\n"+
+				"  The diff above compares against what runs; apply rewrites the canvas from the spec.\n")
+			header = true
+		}
+		typ, _ := cn["type"].(string)
+		fmt.Fprintf(out, "  ! nodes[]: %s (%s)\n", quoteName(key), typ)
+		for _, l := range lines {
+			fmt.Fprintf(out, "      %s\n", l)
+		}
+	}
 }

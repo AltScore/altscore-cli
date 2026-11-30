@@ -382,6 +382,11 @@ func TestDiffWorkflow_AliasIdentityKeepsRelabelAsChange(t *testing.T) {
 				"inputVariables":{},"customVariables":{}}`))
 			return
 		}
+		if r.Method == "GET" && r.URL.Path == "/v2/workflows/wf-1/export" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"workflow":{},"tasks":[{"alias":"start-1a2b3c","type":"start"},{"alias":"fetch-9f9f9f","type":"http"}]}`))
+			return
+		}
 		t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
 	}))
 	defer srv.Close()
@@ -415,5 +420,61 @@ func TestDiffWorkflow_AliasIdentityKeepsRelabelAsChange(t *testing.T) {
 	}
 	if atomic.LoadInt32(&gets) != 1 {
 		t.Errorf("expected exactly one GET of the current workflow, got %d", gets)
+	}
+}
+
+// HQ-2291: a canvas-only mapping (node.data.inputMappings has a key the task record lacks)
+// never ran, so a spec carrying the task's mappings must not diff as removing it; the
+// drift is reported separately. Without the task bodies the diff falls back to the canvas.
+func TestDiffWorkflow_ComparesMappingsAgainstTheTaskThatRuns(t *testing.T) {
+	current := `{"id":"wf-1","alias":"dd","label":"DD","status":"DRAFT",
+		"nodes":[{"nodeId":"resumen-cc954a","taskAlias":"resumen-cc954a","type":"compute-variables","label":"Resumen",
+		          "data":{"inputMappings":{"dd_content":"inputs.dd_content","form_data":"inputs.form_data"}}}],
+		"edges":[],"inputVariables":{},"customVariables":{}}`
+	planned := map[string]any{
+		"alias": "dd", "label": "DD",
+		"nodes": []any{map[string]any{"nodeId": "resumen-cc954a", "taskAlias": "resumen-cc954a", "type": "compute-variables",
+			"label": "Resumen", "inputMappings": map[string]any{"dd_content": "inputs.dd_content"}}},
+		"edges": []any{}, "inputVariables": map[string]any{}, "customVariables": map[string]any{},
+	}
+	run := func(exportOK bool) (string, string) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			switch {
+			case r.Method == "GET" && r.URL.Path == "/v2/workflows/wf-1":
+				_, _ = w.Write([]byte(current))
+			case r.Method == "GET" && r.URL.Path == "/v2/workflows/wf-1/export" && exportOK:
+				_, _ = w.Write([]byte(`{"workflow":{},"tasks":[{"alias":"resumen-cc954a","type":"compute-variables",
+					"inputMappings":{"dd_content":"inputs.dd_content"}}]}`))
+			case r.Method == "GET" && r.URL.Path == "/v2/workflows/wf-1/export":
+				w.WriteHeader(http.StatusInternalServerError)
+				_, _ = w.Write([]byte(`{"code":"X","message":"boom"}`))
+			default:
+				t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+			}
+		}))
+		defer srv.Close()
+		c := newTestClient(t, srv.URL)
+		cmd, out, errb := serverApplyTestCmd()
+		if err := diffWorkflow(c, cmd, &composeSpec{Alias: "dd", Label: "DD"}, planned, map[string]any{"id": "wf-1"}, "dd"); err != nil {
+			t.Fatalf("diff: %v", err)
+		}
+		return out.String(), errb.String()
+	}
+
+	got, _ := run(true)
+	if !strings.Contains(got, "no changes") || strings.Contains(got, "- inputMappings.form_data") {
+		t.Errorf("a canvas-only mapping must not diff as a removal; got:\n%s", got)
+	}
+	if !strings.Contains(got, "! canvas drift") || !strings.Contains(got, `inputMappings.form_data: "inputs.form_data" (canvas only, never runs)`) {
+		t.Errorf("the drift must be reported; got:\n%s", got)
+	}
+
+	got, stderr := run(false)
+	if !strings.Contains(got, "- inputMappings.form_data") {
+		t.Errorf("without task bodies the diff falls back to the canvas copy; got:\n%s", got)
+	}
+	if !strings.Contains(stderr, "could not read the live task bodies") {
+		t.Errorf("the fallback must be announced on stderr; got: %q", stderr)
 	}
 }

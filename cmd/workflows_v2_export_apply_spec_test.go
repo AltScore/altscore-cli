@@ -318,3 +318,36 @@ func TestBundleToApplySpec_ReferencesFollowTheSpecRef(t *testing.T) {
 		}
 	}
 }
+
+// HQ-2291: the canvas copy of a node's inputMappings can carry keys the task record (what
+// runs) lacks. The spec must keep the task's mappings, and the export must say so on stderr.
+func TestBundleToApplySpec_NotesCanvasMappingDrift(t *testing.T) {
+	bundle := strings.Replace(sampleExportBundle,
+		`"data": {"inputMappings": {"borrower_id": "inputs.borrower_id"}}`,
+		`"data": {"inputMappings": {"borrower_id": "inputs.borrower_id", "form_data": "inputs.form_data"}}`, 1)
+	if bundle == sampleExportBundle {
+		t.Fatal("fixture edit did not apply -- the sample bundle's node shape changed")
+	}
+
+	var spec map[string]any
+	var err error
+	stderr := captureStderr(t, func() { spec, err = bundleToApplySpec(json.RawMessage(bundle), refFromSpecRef) })
+	if err != nil {
+		t.Fatalf("bundleToApplySpec: %v", err)
+	}
+	im, _ := specNodesByRef(t, spec)["fetch-ecu"]["inputMappings"].(map[string]any)
+	if _, has := im["form_data"]; has || im["borrower_id"] != "inputs.borrower_id" {
+		t.Errorf("spec must carry the task's mappings, not the canvas copy: %v", im)
+	}
+	if !strings.Contains(stderr, "fetch-ecu") || !strings.Contains(stderr, `inputMappings.form_data: "inputs.form_data" (canvas only, never runs)`) {
+		t.Errorf("export must note the canvas-only mapping, got: %q", stderr)
+	}
+
+	quiet := captureStderr(t, func() { _, err = bundleToApplySpec(json.RawMessage(sampleExportBundle), refFromSpecRef) })
+	if err != nil {
+		t.Fatalf("bundleToApplySpec: %v", err)
+	}
+	if strings.Contains(quiet, "canvas") {
+		t.Errorf("an in-sync bundle must not warn, got: %q", quiet)
+	}
+}

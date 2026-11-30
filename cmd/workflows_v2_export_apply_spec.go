@@ -52,6 +52,7 @@ func bundleToApplySpec(bundle json.RawMessage, mode exportRefMode) (map[string]a
 	specNodes := make([]map[string]any, 0, len(rawNodes))
 	refByNodeID := make(map[string]string, len(rawNodes))
 	deprecatedNodes := map[string]bool{}
+	var mappingDrift []string
 	for _, rn := range rawNodes {
 		node, _ := rn.(map[string]any)
 		if node == nil {
@@ -103,12 +104,17 @@ func bundleToApplySpec(bundle json.RawMessage, mode exportRefMode) (map[string]a
 			entry["position"] = pos
 		}
 
-		// node.data.inputMappings is the canvas mirror; the task body's copy wins.
+		// node.data.inputMappings is the canvas mirror; the task body's copy wins, because
+		// it is the one a run executes.
+		data, _ := node["data"].(map[string]any)
+		canvasIM, _ := data["inputMappings"].(map[string]any)
 		if _, has := entry["inputMappings"]; !has {
-			if data, _ := node["data"].(map[string]any); data != nil {
-				if im, ok := data["inputMappings"]; ok {
-					entry["inputMappings"] = im
-				}
+			if im, ok := data["inputMappings"]; ok {
+				entry["inputMappings"] = im
+			}
+		} else if taskIM, _ := entry["inputMappings"].(map[string]any); len(canvasIM) > 0 || len(taskIM) > 0 {
+			if lines := canvasMappingDrift(canvasIM, taskIM); len(lines) > 0 {
+				mappingDrift = append(mappingDrift, fmt.Sprintf("%s (%s): %s", ref, nodeType, strings.Join(lines, "; ")))
 			}
 		}
 
@@ -137,6 +143,14 @@ func bundleToApplySpec(bundle json.RawMessage, mode exportRefMode) (map[string]a
 				"Replace them as you migrate. "+
 				"Run 'altscore workflows-v2 schema-guide taskTypes' for the live palette.\n",
 			strings.Join(sortedKeys(deprecatedNodes), ", "),
+		)
+	}
+	if mode == refFromSpecRef && len(mappingDrift) > 0 {
+		fmt.Fprintf(os.Stderr,
+			"# NOTE: the builder canvas shows inputMappings that differ from what runs on %d node(s). "+
+				"This spec carries the task's mappings (what runs); applying it rewrites the canvas to match. "+
+				"Add a canvas-only mapping to the spec only if it should start running.\n#   %s\n",
+			len(mappingDrift), strings.Join(mappingDrift, "\n#   "),
 		)
 	}
 
