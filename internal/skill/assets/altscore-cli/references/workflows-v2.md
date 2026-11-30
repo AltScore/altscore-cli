@@ -656,7 +656,7 @@ altscore workflows-v2 lock release my-wf --lock-token "$TOKEN"
 | `remove-edge <id>` | By `--id` or by `--source` + `--target` |
 | `set-variable <id>` | `--scope input\|custom`, `--name`, `--type`, `--default <json>`, `--required` |
 | `unset-variable <id>` | Remove by `--scope` + `--name` |
-| `set-mapping <id>` | Wire a node input: `--node-id`, `--input-name`, `--expression`. Use `--clear` to remove. Writes the node's task (new version, so it runs) and the canvas copy in one autosave |
+| `set-mapping <id>` | Wire a node input: `--node-id`, `--input-name`, `--expression`. Use `--clear` to remove. Writes the node's task (new version, so it runs) and the canvas copy in one autosave. On a conditional it also declares a new input in `inputSchema` (`--input-type`, default `string`); `--clear` keeps the declaration |
 
 Both `--lock-token` (caller-managed) and `--client-id` (auto-acquire/release) are supported.
 
