@@ -105,10 +105,12 @@ func bundleToApplySpec(bundle json.RawMessage, mode exportRefMode) (map[string]a
 		}
 
 		// node.data.inputMappings is the canvas mirror; the task body's copy wins, because
-		// it is the one a run executes.
+		// it is the one a run executes. A task with no inputMappings runs none, so the
+		// canvas is never promoted over it: applying the spec would start running
+		// mappings that never ran. Only a node with no backing task falls back to it.
 		data, _ := node["data"].(map[string]any)
 		canvasIM, _ := data["inputMappings"].(map[string]any)
-		if _, has := entry["inputMappings"]; !has {
+		if body == nil {
 			if im, ok := data["inputMappings"]; ok {
 				entry["inputMappings"] = im
 			}

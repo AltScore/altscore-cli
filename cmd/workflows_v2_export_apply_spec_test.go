@@ -351,3 +351,46 @@ func TestBundleToApplySpec_NotesCanvasMappingDrift(t *testing.T) {
 		t.Errorf("an in-sync bundle must not warn, got: %q", quiet)
 	}
 }
+
+// A backing task with no inputMappings runs none: the canvas copy must not be promoted into
+// the spec (applying it would start running them). Only a node with no task falls back.
+func TestBundleToApplySpec_TaskWithoutMappingsKeepsCanvasOut(t *testing.T) {
+	bundle := strings.Replace(sampleExportBundle,
+		`"borrowerIdField": "borrower_id",
+     "inputMappings": {"borrower_id": "inputs.borrower_id"}},`,
+		`"borrowerIdField": "borrower_id"},`, 1)
+	if bundle == sampleExportBundle {
+		t.Fatal("fixture edit did not apply -- the sample bundle's task shape changed")
+	}
+
+	var spec map[string]any
+	var err error
+	stderr := captureStderr(t, func() { spec, err = bundleToApplySpec(json.RawMessage(bundle), refFromSpecRef) })
+	if err != nil {
+		t.Fatalf("bundleToApplySpec: %v", err)
+	}
+	if im, has := specNodesByRef(t, spec)["fetch-ecu"]["inputMappings"]; has {
+		t.Errorf("a task without inputMappings must not inherit the canvas copy, got %v", im)
+	}
+	if !strings.Contains(stderr, `inputMappings.borrower_id: "inputs.borrower_id" (canvas only, never runs)`) {
+		t.Errorf("the canvas-only mapping must be noted, got: %q", stderr)
+	}
+
+	orphan := strings.Replace(sampleExportBundle, `"taskAlias": "fetch-ecu-111111", "taskVersion": 1,`, `"taskVersion": 1,`, 1)
+	if orphan == sampleExportBundle {
+		t.Fatal("fixture edit did not apply -- the sample bundle's node shape changed")
+	}
+	_ = captureStderr(t, func() { spec, err = bundleToApplySpec(json.RawMessage(orphan), refFromSpecRef) })
+	if err != nil {
+		t.Fatalf("bundleToApplySpec(orphan): %v", err)
+	}
+	var orphanNode map[string]any
+	for _, n := range spec["nodes"].([]map[string]any) {
+		if n["label"] == "Fetch ECU" {
+			orphanNode = n
+		}
+	}
+	if im, _ := orphanNode["inputMappings"].(map[string]any); im["borrower_id"] != "inputs.borrower_id" {
+		t.Errorf("a node with no backing task keeps the canvas copy, got %v", orphanNode["inputMappings"])
+	}
+}
