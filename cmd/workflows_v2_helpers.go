@@ -622,7 +622,7 @@ func makeWfv2UnsetVariableCmd() *cobra.Command {
 
 func makeWfv2SetMappingCmd() *cobra.Command {
 	var lockToken, clientID string
-	var nodeID, inputName, expression string
+	var nodeID, inputName, expression, inputType string
 	var clear bool
 
 	cmd := &cobra.Command{
@@ -634,6 +634,9 @@ The mapping that RUNS lives on the node's backing task; node.data.inputMappings 
 the builder canvas copy. This command writes both in one autosave: the task gets a new
 version (a DRAFT runs its latest task version) and the canvas copy is kept in step. A
 node with no taskAlias only has the canvas copy, which never runs, so it warns.
+
+On a conditional node every mapped input must also be declared in the task's
+inputSchema, so a new input is declared there as --input-type (default string).
 
 Expression syntax (variable system scopes):
   inputs.<name>
@@ -664,7 +667,16 @@ Use --clear to remove the mapping instead.`,
 			if err != nil {
 				return err
 			}
-			result, err := setNodeMapping(c, cmd.ErrOrStderr(), args[0], lockToken, clientID, nodeID, inputName, expression, clear)
+			if inputType == "" {
+				inputType = "string"
+			} else {
+				fetchLiveInputSchemaTypes = func() map[string]bool { return fetchServerInputSchemaTypes(c) }
+				defer func() { fetchLiveInputSchemaTypes = nil }()
+				if err := checkInputSchemaType(inputType, "--input-type"); err != nil {
+					return err
+				}
+			}
+			result, err := setNodeMapping(c, cmd.ErrOrStderr(), args[0], lockToken, clientID, nodeID, inputName, expression, inputType, clear)
 			if err != nil {
 				return err
 			}
@@ -676,6 +688,7 @@ Use --clear to remove the mapping instead.`,
 	cmd.Flags().StringVar(&inputName, "input-name", "", "input field name on the node [required]")
 	cmd.Flags().StringVar(&expression, "expression", "", "mapping expression (see --help)")
 	cmd.Flags().BoolVar(&clear, "clear", false, "remove the mapping instead of setting it")
+	cmd.Flags().StringVar(&inputType, "input-type", "", "conditional nodes only: inputSchema type for an input not declared yet (default string)")
 	addLockFlags(cmd, &lockToken, &clientID)
 	return cmd
 }
@@ -711,7 +724,7 @@ func taskBodyForNewVersion(task map[string]any) map[string]any {
 
 // setNodeMapping writes the mapping to the node's task (a new version, co-persisted by the
 // autosave) and to its canvas copy, so the builder shows what runs.
-func setNodeMapping(c *client.Client, errOut io.Writer, workflowID, lockToken, clientID, nodeID, inputName, expression string, clear bool) (json.RawMessage, error) {
+func setNodeMapping(c *client.Client, errOut io.Writer, workflowID, lockToken, clientID, nodeID, inputName, expression, inputType string, clear bool) (json.RawMessage, error) {
 	var taskAlias string
 	mutate := func(wf map[string]any) (map[string]any, error) {
 		nodes := asSlice(wf["nodes"])
@@ -753,6 +766,17 @@ func setNodeMapping(c *client.Client, errOut io.Writer, workflowID, lockToken, c
 				return nil, nil
 			}
 			task["inputMappings"] = taskMappings
+			// A conditional declares each input's type in inputSchema; a mapping without its
+			// declaration makes apply's preflight refuse a re-export of this workflow. On --clear
+			// the declaration stays: a branch condition may still read the field.
+			if nodeType, _ := nm["type"].(string); nodeType == "conditional" && !clear {
+				schema := asMap(task["inputSchema"])
+				if _, declared := schema[inputName]; !declared {
+					schema[inputName] = map[string]any{"type": inputType}
+					task["inputSchema"] = schema
+					fmt.Fprintf(errOut, "# NOTE: declared %q in the conditional's inputSchema as type %q.\n", inputName, inputType)
+				}
+			}
 			return map[string]any{taskAlias: taskBodyForNewVersion(task)}, nil
 		}
 		return nil, fmt.Errorf("nodeId %q not found", nodeID)
