@@ -984,11 +984,16 @@ func makeWfv2ScheduleGetCmd() *cobra.Command {
 
 func makeWfv2ScheduleCreateCmd() *cobra.Command {
 	var bodyFlag string
+	var alsoDraft bool
 	cmd := &cobra.Command{
 		Use:   "create <id>",
 		Short: "Create a schedule for a v2 workflow",
 		Long: `Body should contain "schedule" and/or "scheduleBatch" objects with
-cron + utcDeltaHours (range -12..14). At least one is required.`,
+cron + utcDeltaHours (range -12..14). At least one is required.
+
+A schedule is per VERSION and only the ACTIVE one runs. Saved on the ACTIVE while a draft
+is open, the draft keeps its own copy and publishing it brings that copy back: the
+command warns on stderr, and --also-draft saves the same schedule on the draft too.`,
 		Args:    cobra.ExactArgs(1),
 		Example: `  altscore workflows-v2 schedule create <id> --body '{"schedule":{"cron":"0 9 * * *","utcDeltaHours":-5}}'`,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -1005,15 +1010,22 @@ cron + utcDeltaHours (range -12..14). At least one is required.`,
 			if err != nil {
 				return err
 			}
+			followUpOpenDraft(c, args[0], alsoDraft, cmd.ErrOrStderr(), func(draftID string) error {
+				// PUT, not POST: on a draft that already has a schedule it is the same write.
+				_, _, err := c.Do("PUT", "borrower_central", fmt.Sprintf("/v2/workflows/%s/schedules", draftID), body)
+				return err
+			})
 			return output.RawJSON(data)
 		},
 	}
 	cmd.Flags().StringVar(&bodyFlag, "body", "", "JSON body (or pipe via stdin)")
+	addAlsoDraftFlag(cmd, &alsoDraft)
 	return cmd
 }
 
 func makeWfv2ScheduleUpdateCmd() *cobra.Command {
 	var bodyFlag string
+	var alsoDraft bool
 	cmd := &cobra.Command{
 		Use:     "update <id>",
 		Short:   "Update a schedule for a v2 workflow",
@@ -1033,16 +1045,22 @@ func makeWfv2ScheduleUpdateCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			followUpOpenDraft(c, args[0], alsoDraft, cmd.ErrOrStderr(), func(draftID string) error {
+				_, _, err := c.Do("PUT", "borrower_central", fmt.Sprintf("/v2/workflows/%s/schedules", draftID), body)
+				return err
+			})
 			return output.RawJSON(data)
 		},
 	}
 	cmd.Flags().StringVar(&bodyFlag, "body", "", "JSON body (or pipe via stdin)")
+	addAlsoDraftFlag(cmd, &alsoDraft)
 	return cmd
 }
 
 func makeWfv2ScheduleDeleteCmd() *cobra.Command {
 	var deleteIndividual bool
 	var deleteBatch bool
+	var alsoDraft bool
 
 	cmd := &cobra.Command{
 		Use:   "delete <id>",
@@ -1076,12 +1094,17 @@ func makeWfv2ScheduleDeleteCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			followUpOpenDraft(c, args[0], alsoDraft, cmd.ErrOrStderr(), func(draftID string) error {
+				_, _, err := c.Do("DELETE", "borrower_central", fmt.Sprintf("/v2/workflows/%s/schedules", draftID), json.RawMessage(raw))
+				return err
+			})
 			return output.RawJSON(data)
 		},
 	}
 
 	cmd.Flags().BoolVar(&deleteIndividual, "individual", false, "delete the individual schedule")
 	cmd.Flags().BoolVar(&deleteBatch, "batch", false, "delete the batch schedule")
+	addAlsoDraftFlag(cmd, &alsoDraft)
 	return cmd
 }
 

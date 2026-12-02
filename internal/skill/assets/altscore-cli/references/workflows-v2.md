@@ -564,6 +564,8 @@ altscore workflows-v2 schedule delete <id> --individual    # or --batch, or both
 
 `utcDeltaHours` accepts -12 to 14.
 
+Schedules and the batch policy are stored per VERSION, and only the ACTIVE version runs a schedule. A draft is born with a copy of the ACTIVE's, and publishing promotes the draft's copy. So a change written to the ACTIVE while a draft is open applies right away but is undone by the next publish: `schedule create|update|delete` and `batch-policy set` warn on stderr when that happens, and `--also-draft` writes the same change to the draft too. To change only what goes live on publish, target the draft id.
+
 #### Import / export
 
 ```bash
@@ -612,6 +614,7 @@ altscore workflows-v2 batch post-process <batch-id>   # re-run only the batch's 
 # What happens when a batch finishes (auto-retry, results email, post-processing flow): the batch policy
 altscore workflows-v2 batch-policy get <alias-or-id>
 altscore workflows-v2 batch-policy set <alias-or-id> --body @policy.json   # replaces the WHOLE policy; '{}' clears it
+altscore workflows-v2 batch-policy set <alias> --body @policy.json --also-draft   # ACTIVE with an open draft: write both
 ```
 
 #### Sources and AI helpers
