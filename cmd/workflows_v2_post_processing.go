@@ -157,6 +157,7 @@ func getWorkflowBatchPolicy(c *client.Client, aliasOrID string, errOut io.Writer
 
 func makeWfv2BatchPolicySetCmd() *cobra.Command {
 	var bodyFlag string
+	var alsoDraft bool
 	cmd := &cobra.Command{
 		Use:   "set <alias-or-id>",
 		Short: "Replace a v2 workflow's batch policy (the WHOLE policy)",
@@ -178,10 +179,15 @@ finishes. Rules (checked here first, enforced by the backend):
 
 The policy applies to batches launched AFTER it is saved: a batch runs the flow that
 was named when it was launched. An alias resolves to the ACTIVE version, else the
-latest DRAFT.`,
+latest DRAFT.
+
+The policy is per VERSION. Written to the ACTIVE while a draft is open, it applies right
+away, but the draft keeps its own copy and publishing it brings that copy back: the
+command warns on stderr, and --also-draft writes the same policy to the draft too.`,
 		Example: `  altscore workflows-v2 batch-policy set my-wf --body '{"postProcessing":{"enabled":true,"workflowAlias":"post-my-wf"}}'
   altscore workflows-v2 batch-policy set my-wf --body @policy.json
-  altscore workflows-v2 batch-policy set my-wf --body '{}'      # clear it`,
+  altscore workflows-v2 batch-policy set my-wf --body '{}'      # clear it
+  altscore workflows-v2 batch-policy set my-wf --body @policy.json --also-draft`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := loadClient()
@@ -196,10 +202,20 @@ latest DRAFT.`,
 			if err != nil {
 				return err
 			}
+			var saved struct {
+				WorkflowID string `json:"workflowId"`
+			}
+			if json.Unmarshal(data, &saved) == nil && saved.WorkflowID != "" {
+				followUpOpenDraft(c, saved.WorkflowID, alsoDraft, cmd.ErrOrStderr(), func(draftID string) error {
+					_, _, err := c.Do("PUT", "borrower_central", fmt.Sprintf("/v2/workflows/%s/batch-policy", draftID), body)
+					return err
+				})
+			}
 			return output.RawJSON(data)
 		},
 	}
 	cmd.Flags().StringVar(&bodyFlag, "body", "", "the whole policy as JSON, @file.json, or piped via stdin")
+	addAlsoDraftFlag(cmd, &alsoDraft)
 	return cmd
 }
 
