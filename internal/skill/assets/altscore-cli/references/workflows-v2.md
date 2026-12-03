@@ -370,6 +370,40 @@ If the agent asks for help building or updating a workflow, run the question pat
 - **Incremental edit on an existing workflow**: hold a lock + use `add-node`/`add-edge`/`set-mapping`/`set-variable` helpers (see Helpers section below)
 - **Manual** (only if you need explicit control): `tasks-v2 create` per task, then `workflows-v2 create --body @workflow.json` with hand-built nodes
 
+#### Loops and waiting on an external state (loop node)
+
+The graph is acyclic except through a loop node (`type: loop`). It evaluates `loopConfig.exitCondition` each time the flow reaches it and leaves through `sourceHandle: exit`, or takes `repeat`, whose path (typically a `wait`) ends in an edge back to an earlier node. Run `altscore workflows-v2 schema-guide edges` (the `loops` entry) and `schema-guide tasks loop` for the exact rules before authoring one.
+
+```yaml
+nodes:
+  - {ref: start, type: start, label: Inicio}
+  - {ref: pedir, type: http, ...}                 # start the provider's job
+  - {ref: consulta, type: http, ...}              # read its status
+  - ref: listo
+    type: loop
+    inputMappings: {status: task_outputs.consulta.status}
+    loopConfig:
+      exitCondition: {operator: OR, items: [
+        {field: status, operator: eq, value: completed},
+        {field: elapsed_seconds, operator: gte, value: 21600}]}
+  - {ref: espera, type: wait, seconds: 300}
+  - {ref: fin, type: end, label: Fin}
+edges:
+  - {from: start, to: pedir}
+  - {from: pedir, to: consulta}
+  - {from: consulta, to: listo}
+  - {from: listo, to: espera, sourceHandle: repeat}
+  - {from: espera, to: consulta}                  # the back edge
+  - {from: listo, to: fin, sourceHandle: exit}
+```
+
+- Repeat back to an earlier node = do-while; a repeat path that ends at the loop node itself = while. That path needs at least one node: an edge from the loop node straight to itself is refused as a self-loop.
+- Leave early with a conditional branch inside the loop; a plain edge out is refused (`LOOP_INVALID`). Validate warns `LOOP_WITHOUT_WAIT`, `LOOP_SIDE_EFFECTS`, `LOOP_DECISION_NODE`, `LOOP_WRITES_CREDIT_LINE`.
+- `maxIterations` is optional (fail or exit at the limit); without it the run's time limit ends the loop (24 h per loop node), never more than 10000 laps.
+- After the loop, nodes read the last lap. Each lap's node runs are separate task executions with `loopIteration` (from 1); list them with `altscore api GET /v1/executions/<id>/node-outputs`.
+- A wait can take its seconds from a variable: `secondsFrom: task_outputs.consulta.retry_after` (0 = no wait, invalid = the node fails).
+- An altdata node that should keep retrying failed sources for hours uses `sourceRetry: {maxDurationSeconds: 18000, delaySeconds: 300}` instead of a loop (up to 24 h, 30-3600 s apart; altdata sources only).
+
 #### Tasks (`/v2/tasks`)
 
 ```bash
