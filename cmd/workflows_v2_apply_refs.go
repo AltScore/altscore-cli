@@ -1008,8 +1008,9 @@ func topologicalTaskOrder(tasks []map[string]any, edges []map[string]any) ([]int
 		deps[consumer][depIdx] = true
 	}
 
-	// Edge dependencies: A -> B means A is a dep of B.
-	for _, e := range edges {
+	// Edge dependencies: A -> B means A is a dep of B. A loop's back edge returns to an
+	// earlier node and orders nothing.
+	for _, e := range forwardEdges(edges, loopBackEdges(tasks, edges)) {
 		from, to := edgeEndpoints(e)
 		toIdx, hasTo := refToIdx[to]
 		if !hasTo {

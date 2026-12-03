@@ -1159,7 +1159,9 @@ func mappingHeadAndMiddle(s string) (head, middle string) {
 
 func buildAncestors(spec *composeSpec) map[string]map[string]bool {
 	parents := map[string]map[string]bool{}
-	for _, edge := range spec.Edges {
+	// Over the forward graph: inside a loop every node would otherwise be an ancestor of
+	// every other one, and a forward reference would pass as upstream.
+	for _, edge := range forwardEdges(spec.Edges, loopBackEdges(spec.Tasks, spec.Edges)) {
 		from, _ := edge["from"].(string)
 		to, _ := edge["to"].(string)
 		if from == "" {

@@ -43,7 +43,9 @@ func autoLayoutNodes(nodes []map[string]any, edges []map[string]any) {
 		inDegree[id] = 0
 	}
 	seenEdge := map[[2]string]bool{}
-	for _, e := range edges {
+	// A loop's back edge would keep its target's in-degree above zero and drop the whole
+	// loop into the unconnected column.
+	for _, e := range forwardEdges(edges, loopBackEdges(nodes, edges)) {
 		src, tgt := edgeEndpoints(e)
 		if src == "" || tgt == "" || src == tgt {
 			continue

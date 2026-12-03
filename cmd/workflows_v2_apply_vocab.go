@@ -26,6 +26,7 @@ var validTaskTypes = map[string]bool{
 	"spreadsheet-extraction": true, "category": true,
 	"artifact":            true,
 	"spreadsheet-builder": true, "batch-results": true,
+	"loop": true,
 }
 
 // Compiled in so the refusal also holds offline. fetchServerTaskTypes UNIONS the backend's
