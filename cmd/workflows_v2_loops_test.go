@@ -67,3 +67,24 @@ func TestLayoutPutsTheLoopBodyInColumns(t *testing.T) {
 		t.Fatalf("start, consulta, bucle, espera must advance left to right: %v", nodes)
 	}
 }
+
+func TestTopologicalOrderRefusesAPlainCycleNextToAValidLoop(t *testing.T) {
+	tasks := []map[string]any{
+		{"ref": "consulta", "type": "http"},
+		{"ref": "bucle", "type": "loop"},
+		{"ref": "espera", "type": "wait"},
+		{"ref": "a", "type": "http"},
+		{"ref": "b", "type": "http"},
+	}
+	edges := append(loopTestEdges(),
+		map[string]any{"from": "fin", "to": "a"},
+		map[string]any{"from": "a", "to": "b"},
+		map[string]any{"from": "b", "to": "a"},
+	)
+	if back := loopBackEdges(tasks, edges); len(back) != 1 || !back[4] {
+		t.Fatalf("only the loop's return is a back edge, got %v", back)
+	}
+	if _, err := topologicalTaskOrder(tasks, edges); err == nil {
+		t.Fatal("the a<->b cycle has no loop node and must still be refused locally")
+	}
+}

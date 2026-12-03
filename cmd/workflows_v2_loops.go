@@ -18,8 +18,9 @@ func specHasLoopNode(nodes []map[string]any) bool {
 
 // loopBackEdges returns the indexes (into edges) of the edges that close a cycle, found by
 // a depth-first walk from the graph's roots: nodes in authored order (as Borrower Central
-// walks them), then any endpoint the node list does not name. It returns nil for a graph
-// without a loop node, so a cycle there keeps failing exactly as before.
+// walks them), then any endpoint the node list does not name. Only a cycle that runs
+// through a loop node gives up its closing edge: any other cycle keeps its edges, so the
+// ordering still rejects it locally, as it does for a graph without a loop node.
 func loopBackEdges(nodes []map[string]any, edges []map[string]any) map[int]bool {
 	if !specHasLoopNode(nodes) {
 		return nil
@@ -32,6 +33,7 @@ func loopBackEdges(nodes []map[string]any, edges []map[string]any) map[int]bool 
 	order := []string{}
 	seen := map[string]bool{}
 	incoming := map[string]bool{}
+	isLoop := map[string]bool{}
 	note := func(id string) {
 		if id != "" && !seen[id] {
 			seen[id] = true
@@ -44,6 +46,9 @@ func loopBackEdges(nodes []map[string]any, edges []map[string]any) map[int]bool 
 			id = localRef(n, "")
 		}
 		note(id)
+		if t, _ := n["type"].(string); t == "loop" {
+			isLoop[id] = true
+		}
 	}
 	for i, e := range edges {
 		from, to := edgeEndpoints(e)
@@ -69,6 +74,7 @@ func loopBackEdges(nodes []map[string]any, edges []map[string]any) map[int]bool 
 
 	back := map[int]bool{}
 	state := map[string]int{} // 1 on the stack, 2 done
+	depth := map[string]int{} // position on the stack while state is 1
 	type frame struct {
 		node string
 		next int
@@ -79,6 +85,7 @@ func loopBackEdges(nodes []map[string]any, edges []map[string]any) map[int]bool 
 		}
 		stack := []frame{{root, 0}}
 		state[root] = 1
+		depth[root] = 0
 		for len(stack) > 0 {
 			top := &stack[len(stack)-1]
 			children := adjacency[top.node]
@@ -91,9 +98,16 @@ func loopBackEdges(nodes []map[string]any, edges []map[string]any) map[int]bool 
 			top.next++
 			switch state[child.to] {
 			case 1:
-				back[child.idx] = true
+				// The cycle is the stack from child.to up to here.
+				for _, f := range stack[depth[child.to]:] {
+					if isLoop[f.node] {
+						back[child.idx] = true
+						break
+					}
+				}
 			case 0:
 				state[child.to] = 1
+				depth[child.to] = len(stack)
 				stack = append(stack, frame{child.to, 0})
 			}
 		}
