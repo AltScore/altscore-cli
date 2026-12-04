@@ -423,6 +423,10 @@ such as a scoring model run or data retrieval.`,
                         response field, which is 'batchId' -- '--filter batch-id'
                         is not a real filter and is silently ignored, so it
                         returns the whole unfiltered list.
+  post-processing-batch-id
+                        Post-processing runs of one batch (its 'batchId' is
+                        null; the response carries 'postProcessingBatchId').
+                        A retried batch runs it again, so this lists every run.
   parent-execution-id   Children of one run's CURRENT attempt (inline subflow
                         fan-out only; an async-batch subflow creates its rows
                         through the batch engine, so use execution-batch-id for
