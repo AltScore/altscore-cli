@@ -34,7 +34,9 @@ consumes (auth credentials, endpoint overrides, header maps, etc.).`,
   label: string       [required] Human-readable label
   country: string     Country code (optional)
   status: string      "active" | "inactive" (default: "inactive")
-  settings: object    Provider-specific config (default: {})`,
+  settings: object    Provider-specific config (default: {})
+
+` + externalSourceSettingsHelp,
 		ResponseSchema: `  id, sourceId, label, country, status, settings,
   createdAt, updatedAt`,
 	})
@@ -45,6 +47,62 @@ consumes (auth credentials, endpoint overrides, header maps, etc.).`,
 	group.AddCommand(makeExternalSourceConfigNetworkOptionsCmd())
 	group.AddCommand(makeExternalSourceConfigSetNetworkCmd())
 }
+
+// externalSourceSettingsHelp documents the settings object the configurable
+// HTTP gateway reads. The source of truth is the module docstring of
+// borrower-central app/gateway/configurable_http.py: change both together.
+const externalSourceSettingsHelp = `Settings (* = required for that auth_type). Values marked {{secret:<id>}}
+take a placeholder resolved from the tenant secret store (Hub: Settings > Secrets;
+here: altscore api POST /v1/stores/secrets).
+
+  auth_type: string   "none" | "api_key" | "basic" | "oauth2_client_credentials"
+                      | "custom_token_request"
+
+  api_key:
+    api_key_secret_id*           secret whose first value is the key
+    api_key_header               header name (default "X-API-Key")
+
+  basic:
+    basic_username_secret_id*    secret whose first value is the username
+    basic_password_secret_id*    secret whose first value is the password
+
+  oauth2_client_credentials (form-encoded, Basic auth, grant_type=client_credentials):
+    token_url*                   token endpoint
+    client_id_secret_id*         secret whose first value is the client id
+    client_secret_secret_id*     secret whose first value is the client secret
+    token_request_params         object merged into the token form; {{secret:<id>}}
+
+  custom_token_request (a hand-written token request, for providers that follow no
+  convention; no client id, secret nor grant_type is added):
+    token_url*                   token endpoint
+    token_request_method         "POST" (default) | "GET" | "PUT" | "PATCH"
+    token_request_headers        object of headers; {{secret:<id>}}
+    token_request_body_template  JSON object as a string; {{secret:<id>}}. Sent as
+                                 query params on GET. Only fixed values and secrets:
+                                 the token is cached per source, so any other
+                                 {{variable}} is refused
+    token_header_name            header the token is sent in (default "Authorization")
+
+  Shared by both token types:
+    token_cache_key              secret id the token is cached under (recommended)
+    token_response_path          dot path to the token in the response
+                                 (default access_token, then token)
+    token_expire_mode            "auto" (expires_in) | "manual" | "path"
+    token_expire_seconds         lifetime when token_expire_mode is "manual"
+    token_expire_path            dot path to the lifetime in seconds when "path"
+    token_auth_scheme            prefix before the token (default "Bearer"; "" sends
+                                 the raw token)
+    A 401 from the provider refreshes the token and retries once.
+
+  Request:
+    request_url*                 endpoint; {{variable}} from input keys, {{secret:<id>}}
+    request_method               default "POST"
+    request_headers              object of headers; {{secret:<id>}}
+    request_body                 object body template; {{variable}}, {{secret:<id>}}
+    request_body_template        JSON or XML string body; wins over request_body
+    request_timeout              seconds
+    network                      use set-network instead of editing it here
+    input_schema                 list of {field, required, label_en, label_es}`
 
 // makeExternalSourceConfigUpdateCmd implements `update <id>` against the
 // resource's PUT endpoint. The backend applies exclude_unset to the TOP-LEVEL
@@ -67,10 +125,22 @@ Request body fields (all optional):
   label: string       Human-readable label
   country: string     Country code
   status: string      "active" | "inactive"
-  settings: object    Provider-specific config, complete (replaces the stored one)`,
+  settings: object    Provider-specific config, complete (replaces the stored one)
+
+` + externalSourceSettingsHelp,
 		Example: `  altscore external-source-configs update <id> --body '{"status":"active"}'
   altscore external-source-configs get <id> | jq '{settings: (.settings + {request_timeout: 45})}' \
-    | altscore external-source-configs update <id>`,
+    | altscore external-source-configs update <id>
+
+  # Token from a hand-written request (merges into the stored settings, then test it)
+  altscore external-source-configs get <id> | jq '{settings: (.settings + {
+      auth_type: "custom_token_request",
+      token_url: "https://provider.example/auth/login",
+      token_request_body_template: "{\"user\": \"altscore\", \"password\": \"{{secret:provider-password}}\"}",
+      token_response_path: "data.token",
+      token_cache_key: "provider-token-cache"
+    })}' | altscore external-source-configs update <id>
+  altscore external-source-configs test-auth <id>`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := loadClient()
@@ -102,7 +172,22 @@ func makeExternalSourceConfigTestAuthCmd() *cobra.Command {
 		Short: "Test the configured auth for an external-source-config",
 		Long: `Run a live auth check against the provider using the config's stored
 credentials. Returns the gateway's diagnostic response (success flag, status
-code, message, masked details).`,
+code, message, masked details).
+
+A failed check still answers 200: read "success" and "error", not the exit code.
+For the token auth types (oauth2_client_credentials, custom_token_request):
+  {"success": false, "error": "HTTP 401", "detail": "..."}
+                     the provider refused the token request; detail is its body
+  "Token URL is not configured"                         settings.token_url is empty
+  "Client ID or Client Secret not found in secrets store"
+                     OAuth: the secret ids do not exist or are empty
+  "The token request body only accepts fixed values ..." a {{variable}} that is not
+                     a secret; the message names it
+  "The token request body is not valid JSON ..." / "... must be a JSON object"
+  "Token request method X is not supported ..."         use GET, POST, PUT or PATCH
+When the provider answers, success is token_found (whether token_response_path
+matched), token_response is its answer with the token masked, flat_keys lists
+the paths it offers, and expires_in_resolved is the lifetime the cache will use.`,
 		Example: `  altscore external-source-configs test-auth <id>`,
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
