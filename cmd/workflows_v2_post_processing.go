@@ -100,11 +100,11 @@ sends it and a revert keeps it. It belongs to ONE workflow version.
                   re-runs the matching rows after the batch, in place
   delivery        {enabled, to, cc?, bcc?, subject?, body?, reportFilename?, ...}
                   one results email with the default results file
-  postProcessing  {enabled, workflowAlias, replacesResultsFile?}
+  postProcessing  {enabled, workflowAlias, includeResultsFile?}
                   run another PUBLISHED flow of the tenant once the batch (rows and
                   automatic retries) is done; it receives ONE input, 'batch'.
-                  replacesResultsFile (default false): the Hub's batch download is
-                  the flow's files alone instead of a ZIP with the results Excel too
+                  includeResultsFile (default false): the Hub's batch download is a
+                  ZIP with the results Excel too instead of the flow's files alone
 
 delivery and postProcessing cannot both be enabled. Field-by-field reference:
 'altscore workflows-v2 schema-guide batchPolicy'.`,
@@ -171,9 +171,9 @@ one section, read the policy, edit it and write it back:
     # edit policy.json
     altscore workflows-v2 batch-policy set my-wf --body @policy.json
 
-postProcessing {enabled, workflowAlias, replacesResultsFile?} runs another PUBLISHED
-flow when a batch finishes. replacesResultsFile (default false) makes the Hub's batch
-download the flow's files alone, for a flow whose file already holds every row. Rules (checked here first, enforced by the backend):
+postProcessing {enabled, workflowAlias, includeResultsFile?} runs another PUBLISHED
+flow when a batch finishes. The Hub's batch download is the flow's files alone;
+includeResultsFile (default false) adds the default results Excel in one ZIP. Rules (checked here first, enforced by the backend):
   - not together with delivery.enabled (BATCH_POST_PROCESSING_EXCLUDES_DELIVERY)
   - enabled needs workflowAlias       (BATCH_POST_PROCESSING_WORKFLOW_REQUIRED)
   - the flow must qualify             (BATCH_POST_PROCESSING_WORKFLOW_INCOMPATIBLE):
