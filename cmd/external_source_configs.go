@@ -99,7 +99,10 @@ here: altscore api POST /v1/stores/secrets).
     request_method               default "POST"
     request_headers              object of headers; {{secret:<id>}}
     request_body                 object body template; {{variable}}, {{secret:<id>}}
-    request_body_template        JSON or XML string body; wins over request_body
+    request_body_template        JSON or XML string body; wins over request_body.
+                                 In JSON a {{variable}} that is a whole value keeps
+                                 the input's type (number, list, object), quoted
+                                 or not: "id": {{id}} = "id": "{{id}}"
     request_timeout              seconds
     network                      use set-network instead of editing it here
     input_schema                 list of {field, required, label_en, label_es}`
