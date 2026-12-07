@@ -139,6 +139,35 @@ func TestBuildFlatSpecForServer_RoundTripsTheAssembly(t *testing.T) {
 	}
 }
 
+// pdfConfig.saveToEntity is a backend field the CLI never types: it must reach the
+// server untouched, or a spec could never keep the report on the deal/borrower.
+func TestBuildFlatSpecForServer_CarriesPdfSaveToEntity(t *testing.T) {
+	spec := serverApplySpec()
+	spec.Tasks[2]["endConfig"] = map[string]any{"pdfConfig": map[string]any{"enabled": true,
+		"saveToEntity": map[string]any{"enabled": true, "documentKey": "reporte_eval"}}}
+	capture := newComposeCapture()
+	wf, err := composeWorkflowBody(nil, spec, true, false, true, false, false, true, capture)
+	if err != nil {
+		t.Fatalf("compose: %v", err)
+	}
+	flat, err := buildFlatSpecForServer(wf, capture, "smoke-apply")
+	if err != nil {
+		t.Fatalf("buildFlatSpecForServer: %v", err)
+	}
+	for _, n := range flat["nodes"].([]map[string]any) {
+		if n["ref"] != "end" {
+			continue
+		}
+		pdf, _ := asMap(n["endConfig"])["pdfConfig"].(map[string]any)
+		got, _ := pdf["saveToEntity"].(map[string]any)
+		if got["enabled"] != true || got["documentKey"] != "reporte_eval" {
+			t.Fatalf("saveToEntity not carried: %v", pdf)
+		}
+		return
+	}
+	t.Fatal("no end node in the flat spec")
+}
+
 func TestBuildFlatSpecForServer_RefusesExplicitNodeAlias(t *testing.T) {
 	spec := serverApplySpec()
 	spec.Tasks[0]["alias"] = "fetch-explicit"
