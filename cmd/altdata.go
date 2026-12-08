@@ -39,6 +39,7 @@ hit the AltData module directly and are only available in production.`,
 	altdataCmd.AddCommand(makeAltdataDictionaryCmd())
 	altdataCmd.AddCommand(makeAltdataSearchCmd())
 	altdataCmd.AddCommand(makeAltdataSampleCmd())
+	altdataCmd.AddCommand(makeAltdataSubscriptionsCmd())
 	altdataCmd.AddCommand(makeAltdataRequestSyncCmd())
 	altdataCmd.AddCommand(makeAltdataRequestAsyncCmd())
 	altdataCmd.AddCommand(makeAltdataRequestStatusCmd())
