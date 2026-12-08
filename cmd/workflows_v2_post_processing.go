@@ -709,6 +709,10 @@ func printPublishWarnings(w io.Writer, warningsRaw json.RawMessage) int {
 				"post_processing_failed until this flow again requires no input other than 'batch' "+
 				"(or their batch policy names another flow: 'altscore workflows-v2 post-processing candidates <workflow>').")
 		}
+		if warning.Code == "SOURCES_NOT_ENABLED" {
+			fmt.Fprintln(w, "#   The workflow IS published and runs anyway. A node cannot ADD these sources until "+
+				"they are enabled: 'altscore altdata subscriptions enable <source-id>' (workflows_admin).")
+		}
 	}
 	return printed
 }
