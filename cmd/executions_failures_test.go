@@ -270,3 +270,38 @@ func TestMatchEnvelopePrefersTheSameReasonAndLatestAttempt(t *testing.T) {
 		t.Errorf("another source must not match, got %+v", m)
 	}
 }
+
+func TestFailuresKeepNumbersAsWritten(t *testing.T) {
+	f := newFakeFailuresBackend(t, map[string]string{
+		"/v1/executions/exec-parent/output": failuresOutputFixture,
+		"/v2/task-executions?exec-parent":   parentTaskExecutionsFixture,
+	})
+	routeLoadClientTo(t, f.URL)
+	cmd := makeExFailuresCmd()
+	cmd.SetArgs([]string{"exec-parent"})
+	cmd.SetErr(&strings.Builder{})
+	out := captureStdoutOf(t, cmd.Execute)
+	if out.err != nil {
+		t.Fatalf("command failed: %v", out.err)
+	}
+	// 17.0 sent where an integer was expected is the bug being debugged: it must not print as 17.
+	if !strings.Contains(out.text, `"seller_id":17.0`) && !strings.Contains(out.text, `"seller_id": 17.0`) {
+		t.Errorf("sentInputs lost the 17.0 as written: %s", out.text)
+	}
+}
+
+func TestFailuresNon2xxOutputIsAnError(t *testing.T) {
+	f := &fakeFailuresBackend{}
+	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusFound)
+		_, _ = w.Write([]byte(`{"message":"redirect unavailable"}`))
+	}))
+	t.Cleanup(f.Server.Close)
+	routeLoadClientTo(t, f.URL)
+	cmd := makeExFailuresCmd()
+	cmd.SetArgs([]string{"exec-parent"})
+	cmd.SetErr(&strings.Builder{})
+	if out := captureStdoutOf(t, cmd.Execute); out.err == nil {
+		t.Fatalf("a 302 from /output must fail the command, got stdout %q", out.text)
+	}
+}

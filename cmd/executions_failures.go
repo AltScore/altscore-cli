@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -136,8 +137,22 @@ func failedRunOf(executionID string, trail []map[string]any) string {
 	return id
 }
 
+// decodeJSON keeps numbers as written (json.Number): a provider body or an input
+// that says 178.0 must print as 178.0, which is the difference being debugged.
+func decodeJSON(data []byte, v any) error {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	return dec.Decode(v)
+}
+
+func isOK(status int) bool { return status >= 200 && status < 300 }
+
 func statusCodeOf(v any) *int {
 	switch n := v.(type) {
+	case json.Number:
+		if i, err := strconv.Atoi(n.String()); err == nil {
+			return &i
+		}
 	case float64:
 		i := int(n)
 		return &i
@@ -201,7 +216,7 @@ func envelopesFromTaskExecutions(pages []json.RawMessage) []sourceEnvelope {
 			Input           map[string]any `json:"input"`
 			Output          map[string]any `json:"output"`
 		}
-		if json.Unmarshal(page, &rows) != nil {
+		if decodeJSON(page, &rows) != nil {
 			continue
 		}
 		for _, row := range rows {
@@ -223,7 +238,7 @@ func envelopesFromTaskExecutions(pages []json.RawMessage) []sourceEnvelope {
 // alias, under state.data_flow.task_outputs (v2 engine).
 func envelopesFromState(body json.RawMessage) []sourceEnvelope {
 	var resp map[string]any
-	if json.Unmarshal(body, &resp) != nil {
+	if decodeJSON(body, &resp) != nil {
 		return nil
 	}
 	state, _ := resp["state"].(map[string]any)
@@ -346,7 +361,7 @@ func fetchRunEnvelopes(c *client.Client, runID string) []sourceEnvelope {
 	for page := 1; page <= maxTaskExecutionPages; page++ {
 		path := fmt.Sprintf("/v2/task-executions?workflow-execution-id=%s&task-type=altdata-enrichment&per-page=100&page=%d", url.QueryEscape(runID), page)
 		data, status, err := c.Do("GET", "borrower_central", path, nil)
-		if err != nil || status >= 400 {
+		if err != nil || !isOK(status) {
 			break
 		}
 		pages = append(pages, data)
@@ -359,7 +374,7 @@ func fetchRunEnvelopes(c *client.Client, runID string) []sourceEnvelope {
 		return envs
 	}
 	data, status, err := c.Do("GET", "borrower_central", fmt.Sprintf("/v1/executions/%s/state", url.PathEscape(runID)), nil)
-	if err != nil || status >= 400 {
+	if err != nil || !isOK(status) {
 		return nil
 	}
 	return envelopesFromState(data)
@@ -408,14 +423,17 @@ Exit code 0 even when sources failed; the count goes to stderr.`,
 				return err
 			}
 			executionID := args[0]
-			data, _, err := c.Do("GET", "borrower_central", fmt.Sprintf("/v1/executions/%s/output", url.PathEscape(executionID)), nil)
+			data, status, err := c.Do("GET", "borrower_central", fmt.Sprintf("/v1/executions/%s/output", url.PathEscape(executionID)), nil)
 			if err != nil {
 				return err
+			}
+			if !isOK(status) {
+				return fmt.Errorf("/output answered HTTP %d", status)
 			}
 			var out struct {
 				Notices []executionNotice `json:"notices"`
 			}
-			if err := json.Unmarshal(data, &out); err != nil {
+			if err := decodeJSON(data, &out); err != nil {
 				return fmt.Errorf("/output returned malformed JSON: %w", err)
 			}
 			failures, skipped := buildSourceFailures(executionID, out.Notices, func(runID string) []sourceEnvelope {
