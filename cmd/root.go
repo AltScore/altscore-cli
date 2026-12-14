@@ -967,6 +967,7 @@ already have a hand-assembled body and know exactly what you are sending.`
 	wfv2Group.AddCommand(makeWfv2LintCmd())
 
 	registerTasksV2(rootCmd)
+	rootCmd.AddCommand(makeFilesGroupCmd())
 
 	registerExternalSourceConfigs()
 

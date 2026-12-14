@@ -30,6 +30,7 @@ Subcommands:
   create           create a new task (auto-generates alias if omitted)
   create-version   bump a task's version sequence
   delete           hard-delete every version of a task (refuses if referenced)
+  preview          read a file with a document/spreadsheet extraction task, no execution
 
 Run 'altscore workflows-v2 schema-guide taskTypes' for the field list per type.`,
 	}
@@ -38,6 +39,7 @@ Run 'altscore workflows-v2 schema-guide taskTypes' for the field list per type.`
 	group.AddCommand(makeTv2GetCmd())
 	group.AddCommand(makeTv2ListCmd())
 	group.AddCommand(makeTv2DeleteCmd())
+	group.AddCommand(makeTv2PreviewCmd())
 	parent.AddCommand(group)
 }
 
@@ -423,4 +425,78 @@ func formatTv2DeleteConflict(alias string, original error) error {
 		"task %q is referenced by %d workflow(s): %s; detach those nodes before deleting",
 		alias, len(refs), strings.Join(parts, ", "),
 	)
+}
+
+func makeTv2PreviewCmd() *cobra.Command {
+	var bodyFlag string
+	var inputFiles []string
+
+	cmd := &cobra.Command{
+		Use:   "preview <alias>",
+		Short: "Read a file with an extraction task and print what it would output (POST /v2/tasks/{alias}/preview)",
+		Long: `Run ONE document-extraction or spreadsheet-extraction task on a file, outside any
+execution: nothing is created or written. It is what the Hub's "Leer archivo" does, to
+review the values a file yields before running the flow. The flow always reads the
+file again, so a preview never replaces the run's own read.
+
+The body is {"inputs": {...}, "config": {...}?, "inputMappings": {...}?}:
+  inputs         the workflow inputs; the task's inputMappings that point at
+                 inputs.* resolve against them (others are listed as unresolvedMappings)
+  config         optional: preview an unsaved documentExtractionConfig /
+                 spreadsheetExtractionConfig instead of the saved one
+  inputMappings  optional: preview unsaved mappings
+
+--input-file <input>=<path> uploads the file and sets inputs.<input> to its reference.
+
+Prints {"output": <the task's output>, "unresolvedMappings": [...]}.`,
+		Example: `  altscore tasks-v2 preview leer-matriz-1a2b3c --input-file matriz=./matriz.xlsx
+  altscore tasks-v2 preview leer-matriz-1a2b3c --body '{"inputs":{"matriz":"attachments/<tenant>/x.xlsx"}}'`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := loadClient()
+			if err != nil {
+				return err
+			}
+			body := map[string]any{}
+			if bodyFlag != "" || len(inputFiles) == 0 {
+				raw, err := readBody(bodyFlag)
+				if err != nil {
+					return err
+				}
+				if err := json.Unmarshal(raw, &body); err != nil || body == nil {
+					return fmt.Errorf("the body must be a JSON object: {\"inputs\": {...}}")
+				}
+			}
+			inputs := map[string]any{}
+			if raw, ok := body["inputs"]; ok {
+				m, ok := raw.(map[string]any)
+				if !ok {
+					return fmt.Errorf("\"inputs\" must be a JSON object")
+				}
+				inputs = m
+			}
+			rawInputs, err := json.Marshal(inputs)
+			if err != nil {
+				return err
+			}
+			withFiles, err := withInputFiles(c, rawInputs, inputFiles, cmd.ErrOrStderr())
+			if err != nil {
+				return err
+			}
+			body["inputs"] = json.RawMessage(withFiles)
+			payload, err := json.Marshal(body)
+			if err != nil {
+				return err
+			}
+			path := fmt.Sprintf("/v2/tasks/%s/preview", url.PathEscape(args[0]))
+			data, _, err := c.Do("POST", "borrower_central", path, json.RawMessage(payload))
+			if err != nil {
+				return err
+			}
+			return output.RawJSON(data)
+		},
+	}
+	cmd.Flags().StringVar(&bodyFlag, "body", "", `JSON body {"inputs": {...}} (or pipe via stdin)`)
+	cmd.Flags().StringArrayVar(&inputFiles, "input-file", nil, "<input>=<path>: upload a local file and set inputs.<input> to its reference (repeatable)")
+	return cmd
 }

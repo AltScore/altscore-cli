@@ -54,7 +54,7 @@ func applySpecOutline(spec map[string]any) workflowOutline {
 		for name, v := range vars {
 			m, _ := v.(map[string]any)
 			kept := map[string]any{}
-			for _, k := range []string{"type", "required", "title", "default"} {
+			for _, k := range []string{"type", "format", "accept", "required", "title", "default"} {
 				if val, ok := m[k]; ok && val != nil && val != "" {
 					kept[k] = val
 				}

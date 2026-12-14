@@ -1650,6 +1650,7 @@ func extractExecutionID(data json.RawMessage) string {
 
 func makeWfv2ExecuteCmd() *cobra.Command {
 	var bodyFlag string
+	var inputFiles []string
 	var skipStatusCheck bool
 	headers := wfv2ExecHeaders{}
 	wait := wfv2WaitFlags{}
@@ -1681,15 +1682,20 @@ output.custom_output); integrations read the same run as output and customOutput
 from 'altscore executions get-output <executionId>'.`,
 		Example: `  altscore workflows-v2 execute <id> --body '{"borrower_id":"abc"}'
   altscore workflows-v2 execute <id> --body '{...}' --execution-mode async --tags smoke
-  altscore workflows-v2 execute <id> --body '{...}' --wait --timeout 10m`,
+  altscore workflows-v2 execute <id> --body '{...}' --wait --timeout 10m
+  # a file input (format file-ref): uploads the file and sets its reference
+  altscore workflows-v2 execute <id> --input-file matriz=./matriz.xlsx --body '{"cedula":"..."}' --test --wait`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := loadClient()
 			if err != nil {
 				return err
 			}
-			body, err := readBody(bodyFlag)
+			body, err := readBodyOrEmpty(bodyFlag, inputFiles)
 			if err != nil {
+				return err
+			}
+			if body, err = withInputFiles(c, body, inputFiles, cmd.ErrOrStderr()); err != nil {
 				return err
 			}
 			if !skipStatusCheck {
@@ -1715,6 +1721,7 @@ from 'altscore executions get-output <executionId>'.`,
 	}
 
 	cmd.Flags().StringVar(&bodyFlag, "body", "", "JSON body (or pipe via stdin)")
+	cmd.Flags().StringArrayVar(&inputFiles, "input-file", nil, "<input>=<path>: upload a local file and pass its reference as that file input (repeatable)")
 	cmd.Flags().BoolVar(&skipStatusCheck, "skip-status-check", false, "silence the informational note printed when the targeted version isn't ACTIVE")
 	bindExecHeaderFlags(cmd, &headers)
 	bindWaitFlags(cmd, &wait)
@@ -1748,6 +1755,7 @@ func warnIfNotActive(stderr io.Writer, c *client.Client, idOrAlias string) {
 
 func makeWfv2ExecuteByAliasCmd() *cobra.Command {
 	var bodyFlag string
+	var inputFiles []string
 	headers := wfv2ExecHeaders{}
 	wait := wfv2WaitFlags{}
 
@@ -1772,14 +1780,18 @@ from 'altscore executions get-output <executionId>'.`,
 		Args: cobra.RangeArgs(1, 2),
 		Example: `  altscore workflows-v2 execute-by-alias my-wf --body '{...}'
   altscore workflows-v2 execute-by-alias my-wf latest --body '{...}' --wait
-  altscore workflows-v2 execute-by-alias my-wf 3 --body '{...}' --wait`,
+  altscore workflows-v2 execute-by-alias my-wf 3 --body '{...}' --wait
+  altscore workflows-v2 execute-by-alias my-wf --input-file matriz=./matriz.xlsx --body '{...}' --test --wait`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := loadClient()
 			if err != nil {
 				return err
 			}
-			body, err := readBody(bodyFlag)
+			body, err := readBodyOrEmpty(bodyFlag, inputFiles)
 			if err != nil {
+				return err
+			}
+			if body, err = withInputFiles(c, body, inputFiles, cmd.ErrOrStderr()); err != nil {
 				return err
 			}
 			if wait.wait && !cmd.Flags().Changed("execution-mode") {
@@ -1806,6 +1818,7 @@ from 'altscore executions get-output <executionId>'.`,
 	}
 
 	cmd.Flags().StringVar(&bodyFlag, "body", "", "JSON body (or pipe via stdin)")
+	cmd.Flags().StringArrayVar(&inputFiles, "input-file", nil, "<input>=<path>: upload a local file and pass its reference as that file input (repeatable)")
 	bindExecHeaderFlags(cmd, &headers)
 	bindWaitFlags(cmd, &wait)
 	return cmd
