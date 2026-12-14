@@ -444,6 +444,7 @@ such as a scoring model run or data retrieval.`,
 	exGroup.AddCommand(makeExGetOutputAttachmentsCmd())
 	exGroup.AddCommand(makeExGetSubflowAttachmentsCmd())
 	exGroup.AddCommand(makeExStateCmd())
+	exGroup.AddCommand(makeExFailuresCmd())
 	exGroup.AddCommand(makeExGetDecisionCmd())
 	exGroup.AddCommand(makeExSetDecisionCmd())
 	exGroup.AddCommand(makeExDeleteDecisionCmd())

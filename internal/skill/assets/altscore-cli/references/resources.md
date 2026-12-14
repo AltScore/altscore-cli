@@ -94,6 +94,15 @@ altscore executions state <execution-id> | jq 'if has("_source") then .customOut
 altscore executions state <execution-id> | jq '.customOutput.scorecard_result[0]'              # fallback shape
 altscore executions state <execution-id> | jq '.state.data_flow.task_states | to_entries | map({k:.key, status:.value.status})'  # primary shape
 
+# Which data sources failed in a run (and its sub-flows), and why -- one JSON answer.
+# Joins the run's error notices with the altdata node that ran each source and the inputs it
+# was sent. Per failure: node, sourceId, sourceVersion, message (no "[id - v]" prefix),
+# statusCode, providerResponse (the provider's body; direct/tenant sources only, on a
+# backend that records it), sentInputs, trail (sub-flows it came up through, innermost first).
+# node / sentInputs / statusCode / providerResponse are null when unknown; exit 0 with failures.
+altscore executions failures <execution-id>
+altscore executions failures <execution-id> | jq '.failures[] | {sourceId, statusCode, providerResponse}'
+
 # Get attachments from an execution output (returns download URLs)
 altscore executions get-output-attachments <execution-id>
 altscore executions get-output-attachments <execution-id> | jq '.[].url'
