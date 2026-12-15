@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestParseInputFileSpecs(t *testing.T) {
@@ -151,5 +152,39 @@ func TestWithInputFilesKeepsOtherInputsByteForByte(t *testing.T) {
 	}
 	if !strings.Contains(string(out), `9007199254740993`) || !strings.Contains(string(out), `15.60`) {
 		t.Fatalf("numbers were rewritten: %s", out)
+	}
+}
+
+func TestReadBodyOrEmptyNeverWaitsOnStdinWithFiles(t *testing.T) {
+	r, w, _ := os.Pipe() // a stdin that never closes, like a CI step's
+	defer w.Close()
+	old := os.Stdin
+	os.Stdin = r
+	defer func() { os.Stdin = old }()
+	done := make(chan json.RawMessage, 1)
+	go func() {
+		body, _ := readBodyOrEmpty("", []string{"matriz=./m.xlsx"})
+		done <- body
+	}()
+	select {
+	case body := <-done:
+		if string(body) != `{}` {
+			t.Fatalf("body %s", body)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("readBodyOrEmpty waited on stdin")
+	}
+}
+
+func TestReadBodyOrEmptyReadsStdinWhenAskedWithDash(t *testing.T) {
+	r, w, _ := os.Pipe()
+	w.Write([]byte(`{"cedula":"1"}`))
+	w.Close()
+	old := os.Stdin
+	os.Stdin = r
+	defer func() { os.Stdin = old }()
+	body, err := readBodyOrEmpty("-", []string{"matriz=./m.xlsx"})
+	if err != nil || string(body) != `{"cedula":"1"}` {
+		t.Fatalf("body %s err %v", body, err)
 	}
 }

@@ -457,7 +457,7 @@ Prints {"output": <the task's output>, "unresolvedMappings": [...]}.`,
 			if err != nil {
 				return err
 			}
-			// Piped or flag body alike; with --input-file and no body at all, an empty one.
+			// --body (or --body - for stdin); with --input-file and no --body, an empty one.
 			raw, err := readBodyOrEmpty(bodyFlag, inputFiles)
 			if err != nil {
 				return err
