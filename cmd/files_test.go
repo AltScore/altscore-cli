@@ -135,3 +135,21 @@ func TestSpreadsheetCellsProblem(t *testing.T) {
 		}
 	}
 }
+
+func TestWithInputFilesKeepsOtherInputsByteForByte(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "m.xlsx")
+	os.WriteFile(path, []byte("PK"), 0o600)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"fileName":"attachments/t/m.xlsx"}`))
+	}))
+	defer srv.Close()
+	out, err := withInputFiles(newTestClient(t, srv.URL),
+		json.RawMessage(`{"account":9007199254740993,"rate":15.60}`), []string{"matriz=" + path}, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(out), `9007199254740993`) || !strings.Contains(string(out), `15.60`) {
+		t.Fatalf("numbers were rewritten: %s", out)
+	}
+}

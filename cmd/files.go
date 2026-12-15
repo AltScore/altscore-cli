@@ -111,7 +111,9 @@ func withInputFiles(c *client.Client, body json.RawMessage, specs []string, stde
 	if err != nil {
 		return nil, err
 	}
-	inputs := map[string]any{}
+	// json.RawMessage values keep every other input byte for byte: decoding into any
+	// would turn numbers into float64 and lose precision on large ids.
+	inputs := map[string]json.RawMessage{}
 	if len(body) > 0 {
 		if err := json.Unmarshal(body, &inputs); err != nil || inputs == nil {
 			return nil, fmt.Errorf("--input-file needs the body to be a JSON object of inputs")
@@ -127,7 +129,11 @@ func withInputFiles(c *client.Client, body json.RawMessage, specs []string, stde
 		if err != nil {
 			return nil, fmt.Errorf("--input-file %s: %w", kv[0], err)
 		}
-		inputs[kv[0]] = up.FileRef
+		ref, err := json.Marshal(up.FileRef)
+		if err != nil {
+			return nil, err
+		}
+		inputs[kv[0]] = ref
 		fmt.Fprintf(stderr, "# uploaded %s -> %s (input %s)\n", kv[1], up.FileRef, kv[0])
 	}
 	return json.Marshal(inputs)

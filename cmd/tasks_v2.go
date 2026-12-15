@@ -457,27 +457,23 @@ Prints {"output": <the task's output>, "unresolvedMappings": [...]}.`,
 			if err != nil {
 				return err
 			}
-			body := map[string]any{}
-			if bodyFlag != "" || len(inputFiles) == 0 {
-				raw, err := readBody(bodyFlag)
-				if err != nil {
-					return err
-				}
-				if err := json.Unmarshal(raw, &body); err != nil || body == nil {
-					return fmt.Errorf("the body must be a JSON object: {\"inputs\": {...}}")
-				}
-			}
-			inputs := map[string]any{}
-			if raw, ok := body["inputs"]; ok {
-				m, ok := raw.(map[string]any)
-				if !ok {
-					return fmt.Errorf("\"inputs\" must be a JSON object")
-				}
-				inputs = m
-			}
-			rawInputs, err := json.Marshal(inputs)
+			// Piped or flag body alike; with --input-file and no body at all, an empty one.
+			raw, err := readBodyOrEmpty(bodyFlag, inputFiles)
 			if err != nil {
 				return err
+			}
+			// RawMessage values pass config, mappings and inputs through untouched.
+			body := map[string]json.RawMessage{}
+			if err := json.Unmarshal(raw, &body); err != nil || body == nil {
+				return fmt.Errorf("the body must be a JSON object: {\"inputs\": {...}}")
+			}
+			rawInputs := body["inputs"]
+			if len(rawInputs) == 0 || string(rawInputs) == "null" {
+				rawInputs = json.RawMessage(`{}`)
+			}
+			var probe map[string]json.RawMessage
+			if err := json.Unmarshal(rawInputs, &probe); err != nil || probe == nil {
+				return fmt.Errorf("\"inputs\" must be a JSON object")
 			}
 			withFiles, err := withInputFiles(c, rawInputs, inputFiles, cmd.ErrOrStderr())
 			if err != nil {
