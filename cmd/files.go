@@ -139,14 +139,26 @@ func withInputFiles(c *client.Client, body json.RawMessage, specs []string, stde
 	return json.Marshal(inputs)
 }
 
-// readBodyOrEmpty is readBody, except that a missing body is an empty object when
-// --input-file supplies the inputs.
+// readBodyOrEmpty is readBody for the commands that take --input-file. With files and
+// no --body the body is {} and stdin is NOT read: a script or CI step often has a stdin
+// pipe that never closes, and waiting on it hangs the command. To pipe a body together
+// with files, pass --body - explicitly.
 func readBodyOrEmpty(bodyFlag string, inputFiles []string) (json.RawMessage, error) {
-	body, err := readBody(bodyFlag)
-	if err != nil && len(inputFiles) > 0 && bodyFlag == "" && strings.Contains(err.Error(), "no JSON body provided") {
+	if bodyFlag == "-" {
+		data, err := io.ReadAll(os.Stdin)
+		if err != nil {
+			return nil, fmt.Errorf("cannot read stdin: %w", err)
+		}
+		var raw json.RawMessage
+		if err := json.Unmarshal([]byte(strings.TrimSpace(string(data))), &raw); err != nil {
+			return nil, fmt.Errorf("invalid JSON from stdin: %w", err)
+		}
+		return raw, nil
+	}
+	if bodyFlag == "" && len(inputFiles) > 0 {
 		return json.RawMessage(`{}`), nil
 	}
-	return body, err
+	return readBody(bodyFlag)
 }
 
 func makeFilesGroupCmd() *cobra.Command {

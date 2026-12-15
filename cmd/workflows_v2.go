@@ -1721,7 +1721,7 @@ from 'altscore executions get-output <executionId>'.`,
 	}
 
 	cmd.Flags().StringVar(&bodyFlag, "body", "", "JSON body (or pipe via stdin)")
-	cmd.Flags().StringArrayVar(&inputFiles, "input-file", nil, "<input>=<path>: upload a local file and pass its reference as that file input (repeatable)")
+	cmd.Flags().StringArrayVar(&inputFiles, "input-file", nil, "<input>=<path>: upload a local file and pass its reference as that file input (repeatable; with it, pipe a body only with --body -)")
 	cmd.Flags().BoolVar(&skipStatusCheck, "skip-status-check", false, "silence the informational note printed when the targeted version isn't ACTIVE")
 	bindExecHeaderFlags(cmd, &headers)
 	bindWaitFlags(cmd, &wait)
@@ -1818,7 +1818,7 @@ from 'altscore executions get-output <executionId>'.`,
 	}
 
 	cmd.Flags().StringVar(&bodyFlag, "body", "", "JSON body (or pipe via stdin)")
-	cmd.Flags().StringArrayVar(&inputFiles, "input-file", nil, "<input>=<path>: upload a local file and pass its reference as that file input (repeatable)")
+	cmd.Flags().StringArrayVar(&inputFiles, "input-file", nil, "<input>=<path>: upload a local file and pass its reference as that file input (repeatable; with it, pipe a body only with --body -)")
 	bindExecHeaderFlags(cmd, &headers)
 	bindWaitFlags(cmd, &wait)
 	return cmd
