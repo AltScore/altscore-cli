@@ -617,6 +617,12 @@ altscore workflows-v2 execute <id> --body '{"borrower_id":"abc"}'               
 altscore workflows-v2 execute <id> --body '{...}' --execution-mode async --tags smoke      # async returns executionId
 altscore workflows-v2 execute-by-alias my-wf latest --body '{...}'                        # live: the ACTIVE version; with --test: the highest (the open DRAFT)
 
+# A file input (declared {"type":"string","format":"file-ref"}): --input-file uploads
+# the local file and puts its reference (attachments/<tenant>/...) in that key of the
+# body. Repeatable. Never pass a signed URL there: it expires. See node-contracts.md.
+altscore workflows-v2 execute-by-alias my-wf --input-file matriz=./matriz.xlsx --body '{"cedula":"..."}' --test --wait
+altscore files upload ./matriz.xlsx                                                       # just the reference, for a batch row or an API call
+
 # A sync run blocks until the graph finishes; the CLI waits up to 10 minutes for
 # the server to answer. If it still reports "timeout awaiting response headers",
 # the execution was ACCEPTED and is running: the error names the command that

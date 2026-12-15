@@ -266,6 +266,13 @@ func preflightTasks(spec *composeSpec) error {
 					ref, len(sources), strings.Join(sources, ", "),
 				)
 			}
+			if problem := spreadsheetCellsProblem(cfg); problem != "" {
+				return fmt.Errorf(
+					"node ref=%q: spreadsheet-extraction %s. Run 'altscore workflows-v2 schema-guide "+
+						"tasks spreadsheet-extraction' for the cells shape",
+					ref, problem,
+				)
+			}
 		case "spreadsheet-builder":
 			// BC saves this config unvalidated and refuses it at PUBLISH
 			// (SPREADSHEET_BUILDER_INVALID), so every problem is reported here in one pass.
@@ -1452,4 +1459,40 @@ func validateEntityTypeVsTaskTypes(spec *composeSpec) error {
 			"Either change config.entityType, drop the task type, or remove config.entityType to get the generic palette.",
 		entityType, strings.Join(violations, ", "),
 	)
+}
+
+// spreadsheetCellsProblem mirrors the shape checks BC's oracle runs on cells mode
+// (SPREADSHEET_CELLS_INVALID), so a spec fails before the request. The finer rules
+// (cell syntax, types, table columns) stay with the server.
+func spreadsheetCellsProblem(cfg map[string]any) string {
+	mode, _ := cfg["mode"].(string)
+	switch mode {
+	case "", "table":
+		return ""
+	case "cells":
+	default:
+		return fmt.Sprintf("mode %q is not 'table' or 'cells'", mode)
+	}
+	cells, _ := cfg["cells"].([]any)
+	if len(cells) == 0 {
+		return "in cells mode needs at least one entry in cells"
+	}
+	seen := map[string]bool{}
+	for i, raw := range cells {
+		cell, _ := raw.(map[string]any)
+		key, _ := cell["key"].(string)
+		if strings.TrimSpace(key) == "" {
+			return fmt.Sprintf("cells[%d] has no key", i)
+		}
+		if seen[key] {
+			return fmt.Sprintf("cells key %q appears twice", key)
+		}
+		seen[key] = true
+		at, _ := cell["cell"].(string)
+		rng, _ := cell["range"].(string)
+		if (at == "") == (rng == "") {
+			return fmt.Sprintf("cells key %q needs exactly one of cell (\"E9\") or range (\"D16:F16\")", key)
+		}
+	}
+	return ""
 }
