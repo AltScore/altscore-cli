@@ -39,3 +39,34 @@ names and real values before authoring a rule or a custom variable.`,
 		},
 	}
 }
+
+// makePkAttachmentsCmd lists a package's files with a signed download link each:
+// the same list a package-io read with includeAttachments hands a flow, and the
+// way to check what a package-io write with attachments stored.
+func makePkAttachmentsCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "attachments <package-id>",
+		Short: "List the files attached to a package, with download links",
+		Long: `List the attachments of one package: attachmentId, label, fileExtension,
+metadata, createdAt and url (a signed download link generated on each call).
+
+'packages get' only says whether there are any (hasAttachments). Inside a
+workflow, a package-io read with packageConfig.includeAttachments returns the
+same files; a package-io write with packageConfig.attachments stores them.`,
+		Example: `  altscore packages attachments <package-id>
+  altscore packages attachments <package-id> | jq -r '.[] | "\(.label)\t\(.url)"'`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := loadClient()
+			if err != nil {
+				return err
+			}
+			path := fmt.Sprintf("/v1/stores/packages/%s/attachments", args[0])
+			data, _, err := c.Do("GET", "borrower_central", path, nil)
+			if err != nil {
+				return err
+			}
+			return output.RawJSON(data)
+		},
+	}
+}
