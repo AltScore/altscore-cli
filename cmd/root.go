@@ -929,6 +929,7 @@ already have a hand-assembled body and know exactly what you are sending.`
 	wfv2Group.AddCommand(makeWfv2RestoreCmd())
 	wfv2Group.AddCommand(makeWfv2DuplicateCmd())
 	wfv2Group.AddCommand(makeWfv2SetVisibilityCmd())
+	wfv2Group.AddCommand(makeWfv2AttachmentsRetentionGroupCmd())
 	wfv2Group.AddCommand(makeWfv2LockGroupCmd())
 	wfv2Group.AddCommand(makeWfv2AutosaveCmd())
 	wfv2Group.AddCommand(makeWfv2UpdateMappingCmd())
