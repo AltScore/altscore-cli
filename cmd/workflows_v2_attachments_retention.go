@@ -103,7 +103,7 @@ Expired files are left out of 'executions get-output-attachments' and
 func makeWfv2AttachmentsRetentionGetCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "get <alias-or-id>",
-		Short: "Show the retention of a v2 workflow (retentionDays null = kept forever)",
+		Short: "Show the retention of a v2 workflow (retentionMinutes null = kept forever)",
 		Long: `Returns {workflowAlias, retentionMinutes, isDefault, updatedAt, updatedBy}.
 retentionMinutes null and isDefault true mean the files are kept forever.`,
 		Example: `  altscore workflows-v2 attachments-retention get my-wf`,
