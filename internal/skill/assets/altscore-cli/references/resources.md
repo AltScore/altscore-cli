@@ -106,6 +106,7 @@ altscore executions failures <execution-id> | jq '.failures[] | {sourceId, statu
 # Get attachments from an execution output (returns download URLs)
 altscore executions get-output-attachments <execution-id>
 altscore executions get-output-attachments <execution-id> | jq '.[].url'
+altscore executions get-output-attachments <execution-id> --include-expired   # also files deleted by the workflow's attachments-retention (url null, expiredAt)
 
 # The files of its sub-flows, at any depth (paged; --all walks every page)
 altscore executions get-subflow-attachments <execution-id>

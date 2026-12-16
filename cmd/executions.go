@@ -414,6 +414,18 @@ func subflowAttachmentsPath(executionID string, page, perPage int, onlyIfEnabled
 	return path
 }
 
+// withIncludeExpired asks the server to also list the files a workflow's retention
+// policy deleted (url null, expiredAt set); without it they are left out.
+func withIncludeExpired(path string, include bool) string {
+	if !include {
+		return path
+	}
+	if strings.Contains(path, "?") {
+		return path + "&include-expired=true"
+	}
+	return path + "?include-expired=true"
+}
+
 // collectSubflowAttachments walks every page into one answer. It stops at the count the
 // first page reports, or at an empty page, so a count that moves while it walks cannot
 // loop forever.
@@ -436,7 +448,7 @@ func collectSubflowAttachments(fetch func(page int) (subflowAttachmentsPage, err
 
 func makeExGetSubflowAttachmentsCmd() *cobra.Command {
 	var page, perPage int
-	var all, onlyIfEnabled bool
+	var all, onlyIfEnabled, includeExpired bool
 
 	cmd := &cobra.Command{
 		Use:   "get-subflow-attachments <execution-id>",
@@ -462,7 +474,11 @@ Per attachment, the fields of get-output-attachments plus:
   workflowAlias, borrowerId, borrowerLabel
   depth               1 = a direct child
 
-URLs are signed and expire; fetch them again rather than storing them.`,
+URLs are signed and expire; fetch them again rather than storing them.
+
+A file deleted by its workflow's retention policy (workflows-v2
+attachments-retention) is left out, and out of count, unless --include-expired:
+then it is listed with url null and expiredAt.`,
 		Example: `  altscore executions get-subflow-attachments <execution-id>
   altscore executions get-subflow-attachments <execution-id> --page 2 --per-page 100
   altscore executions get-subflow-attachments <execution-id> --all | jq -r '.data[].url'`,
@@ -479,7 +495,7 @@ URLs are signed and expire; fetch them again rather than storing them.`,
 				return err
 			}
 			fetch := func(p int) (json.RawMessage, error) {
-				data, _, err := c.Do("GET", "borrower_central", subflowAttachmentsPath(args[0], p, perPage, onlyIfEnabled), nil)
+				data, _, err := c.Do("GET", "borrower_central", withIncludeExpired(subflowAttachmentsPath(args[0], p, perPage, onlyIfEnabled), includeExpired), nil)
 				return data, err
 			}
 			if !all {
@@ -510,11 +526,13 @@ URLs are signed and expire; fetch them again rather than storing them.`,
 	cmd.Flags().IntVar(&perPage, "per-page", 50, "attachments per page, 1-200")
 	cmd.Flags().BoolVar(&all, "all", false, "fetch every page and print one combined answer")
 	cmd.Flags().BoolVar(&onlyIfEnabled, "only-if-enabled", false, "answer an empty list when the run's End node did not turn the listing on")
+	cmd.Flags().BoolVar(&includeExpired, "include-expired", false, "also list files deleted by the workflow's retention policy (url null, expiredAt set)")
 	return cmd
 }
 
 func makeExGetOutputAttachmentsCmd() *cobra.Command {
-	return &cobra.Command{
+	var includeExpired bool
+	cmd := &cobra.Command{
 		Use:   "get-output-attachments <execution-id>",
 		Short: "Get attachments from an execution output",
 		Long: `Retrieve the file attachments associated with an execution's output.
@@ -531,9 +549,14 @@ A file a spreadsheet-builder node generated is listed here with label = its
 file name, fileExtension = "xlsx" and metadata {kind: "generated-file", nodeId,
 workflowAttempt}. The files of a batch's post-processing flow are the
 attachments of THAT flow's run: pass the batch's postProcessing.executionId
-('altscore execution-batches get <batch-id> | jq -r .postProcessing.executionId').`,
+('altscore execution-batches get <batch-id> | jq -r .postProcessing.executionId').
+
+A file deleted by its workflow's retention policy (workflows-v2
+attachments-retention) is left out unless --include-expired: then it is listed
+with url null and expiredAt (the record is kept; only the file is gone).`,
 		Example: `  altscore executions get-output-attachments <execution-id>
-  altscore executions get-output-attachments <execution-id> | jq '.[].url'`,
+  altscore executions get-output-attachments <execution-id> | jq '.[].url'
+  altscore executions get-output-attachments <execution-id> --include-expired | jq '.[] | select(.expiredAt)'`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := loadClient()
@@ -541,7 +564,7 @@ attachments of THAT flow's run: pass the batch's postProcessing.executionId
 				return err
 			}
 
-			path := fmt.Sprintf("/v1/executions/%s/output/attachments", args[0])
+			path := withIncludeExpired(fmt.Sprintf("/v1/executions/%s/output/attachments", args[0]), includeExpired)
 			data, _, err := c.Do("GET", "borrower_central", path, nil)
 			if err != nil {
 				return err
@@ -549,4 +572,6 @@ attachments of THAT flow's run: pass the batch's postProcessing.executionId
 			return output.RawJSON(data)
 		},
 	}
+	cmd.Flags().BoolVar(&includeExpired, "include-expired", false, "also list files deleted by the workflow's retention policy (url null, expiredAt set)")
+	return cmd
 }
