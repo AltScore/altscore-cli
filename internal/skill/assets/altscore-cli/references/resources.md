@@ -14,9 +14,15 @@ altscore borrowers create --body '{"persona": "individual", "label": "Jane Doe"}
 # Update
 altscore borrowers update <id> --body '{"label": "New Name", "tags": ["vip"]}'
 
+# Origin (optional): the channel the borrower came from
+altscore borrowers create --body '{"persona": "individual"}' --origin platform
+altscore borrowers update <id> --origin conversational-whatsapp   # no --body needed
+
 # Delete
 altscore borrowers delete <id>
 ```
+
+`origin` is one of `conversational-whatsapp`, `conversational-web`, `conversational-email`, `conversational-sms`, `platform`, `batch`. `--origin` is checked before the request and merged into the body; setting `origin` in the body to a different value than `--origin` is an error. A body-only `origin` goes to the backend as-is, which answers 400 `BORROWER_ORIGIN_INVALID` on any other value.
 
 ### Identities
 
