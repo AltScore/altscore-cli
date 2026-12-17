@@ -81,7 +81,7 @@ A ResourceDef group (`cmd/root.go`, `Name: "workflows-v2"`, `BasePath: /v2/workf
 | Authoring | `apply` (alias `compose`), `diff`, `lint`, `import`, `export`, `duplicate` |
 | Graph edits (the 7 helpers) | `add-node`, `remove-node`, `add-edge`, `remove-edge`, `set-variable`, `unset-variable`, `set-mapping` |
 | Mapping endpoints | `update-mapping`, `resolve-mappings` |
-| Lifecycle | `publish`, `create-draft`, `revert`, `archive`, `restore`, `set-visibility`, `attachments-retention`, `versions`, `get-version`, `pins` |
+| Lifecycle | `publish`, `create-draft`, `revert`, `archive`, `restore`, `set-visibility`, `legacy-redirect` (get/set), `attachments-retention`, `versions`, `get-version`, `pins` |
 | Locking | `lock` (group), `autosave` |
 | Execution | `execute`, `execute-by-alias`, `execute-batch`, `execute-batch-by-alias`, `batch` (incl. `post-process`), `batch-policy`, `post-processing`, `executions`, `download`, `schedule` |
 | Spreadsheet-builder | `spreadsheet upload-template` |
