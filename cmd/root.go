@@ -66,6 +66,15 @@ func init() {
 	registerResources()
 }
 
+// borrowerOriginFlag is borrowers create/update --origin. Borrower Central accepts these
+// four values on POST/PATCH /v1/borrowers and answers 400 BORROWER_ORIGIN_INVALID otherwise.
+var borrowerOriginFlag = EnumBodyFlag{
+	Flag:    "origin",
+	Key:     "origin",
+	Allowed: []string{"conversational-whatsapp", "conversational-web", "conversational-email", "conversational-sms", "platform", "batch"},
+	Usage:   "channel the borrower came from",
+}
+
 func registerResources() {
 	// --- Core business entities ---
 
@@ -85,12 +94,18 @@ prospect. Borrowers have identities, documents, and can participate in deals.`,
   externalId: string    External system ID
   riskRating: string    Risk rating value
   flag: string          Flag value
-  tags: [string]        Tags (default: [])`,
+  tags: [string]        Tags (default: [])
+  origin: string        Optional channel the borrower came from: "conversational-whatsapp",
+                        "conversational-web", "conversational-email", "conversational-sms",
+                        "platform" or "batch" (or use --origin)`,
 		UpdateSchema: `  label: string         Display name
-  tags: [string]        Tags`,
-		ResponseSchema: `  id, persona, label, externalId, avatarUrl, tags, flag, isTest,
+  tags: [string]        Tags
+  origin: string        "conversational-whatsapp", "conversational-web", "conversational-email",
+                        "conversational-sms", "platform" or "batch" (or use --origin)`,
+		ResponseSchema: `  id, persona, label, externalId, avatarUrl, tags, flag, isTest, origin,
   riskRating, repaymentRiskRating, currentStep{stepId, order, key, createdAt},
   cmsClientIds, createdAt, updatedAt`,
+		EnumBodyFlags: []EnumBodyFlag{borrowerOriginFlag},
 		FilterHelp: `  persona               "business", "individual" or "all"
   risk-rating           Risk rating value
   current-step-key      Current step key

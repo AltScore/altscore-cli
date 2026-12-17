@@ -3,6 +3,7 @@ package cmd
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -46,6 +47,80 @@ type ResourceDef struct {
 	BodyValidator  func(body *json.RawMessage) error // optional hook called before POST/PATCH; may normalize the body in place; aborts the request if it returns an error
 	CompactList    *CompactList                      // when set, list reads every page and prints one compact row per item; --full prints the raw items
 	Versioned      bool                              // a decisioning entity versioned on every save (HQ-2013): adds versions + get-version, says on update/delete what an edit does to published workflows, drops "version" from update bodies
+	EnumBodyFlags  []EnumBodyFlag                    // optional string flags on create/update, each validated against a closed set and merged into the body (see EnumBodyFlag)
+}
+
+// EnumBodyFlag is a create/update flag whose value is one of a closed set and is merged
+// into the JSON body as a top-level string field. The flag is checked client-side so a
+// typo fails before any request. A body that already carries the field with the SAME
+// value is fine; a DIFFERENT value is an error (the CLI never silently picks one). A
+// value set in the body alone is passed through untouched: the backend validates it.
+type EnumBodyFlag struct {
+	Flag    string   // flag name: "origin"
+	Key     string   // body field: "origin"
+	Allowed []string // accepted values, in help order
+	Usage   string   // flag help; the allowed values are appended
+}
+
+// applyEnumBodyFlags merges every set EnumBodyFlag value into body, after validating it.
+func applyEnumBodyFlags(body json.RawMessage, flags []EnumBodyFlag, values map[string]*string, singular string) (json.RawMessage, error) {
+	for _, f := range flags {
+		v := values[f.Flag]
+		if v == nil || *v == "" {
+			continue
+		}
+		allowed := false
+		for _, a := range f.Allowed {
+			if *v == a {
+				allowed = true
+				break
+			}
+		}
+		if !allowed {
+			return nil, fmt.Errorf("invalid --%s %q for %s: must be one of %s", f.Flag, *v, singular, strings.Join(f.Allowed, ", "))
+		}
+		var obj map[string]json.RawMessage
+		if err := json.Unmarshal(body, &obj); err != nil {
+			return nil, fmt.Errorf("body must be a JSON object to set %s: %w", f.Key, err)
+		}
+		if existing, ok := obj[f.Key]; ok && strings.TrimSpace(string(existing)) != "null" {
+			var cur string
+			if err := json.Unmarshal(existing, &cur); err != nil || cur != *v {
+				return nil, fmt.Errorf("--%s %q conflicts with body %q: %s; set it in one place or make them match", f.Flag, *v, f.Key, string(existing))
+			}
+			continue
+		}
+		encoded, err := json.Marshal(*v)
+		if err != nil {
+			return nil, err
+		}
+		obj[f.Key] = encoded
+		body, err = json.Marshal(obj)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return body, nil
+}
+
+// registerEnumBodyFlags adds def.EnumBodyFlags to cmd and returns their value holders.
+func registerEnumBodyFlags(cmd *cobra.Command, flags []EnumBodyFlag) map[string]*string {
+	values := make(map[string]*string, len(flags))
+	for _, f := range flags {
+		v := new(string)
+		values[f.Flag] = v
+		cmd.Flags().StringVar(v, f.Flag, "", fmt.Sprintf("%s (one of: %s)", f.Usage, strings.Join(f.Allowed, ", ")))
+	}
+	return values
+}
+
+// enumBodyFlagsHelp is the --help paragraph describing def.EnumBodyFlags.
+func enumBodyFlagsHelp(flags []EnumBodyFlag) string {
+	var b strings.Builder
+	for _, f := range flags {
+		fmt.Fprintf(&b, "\n\nUse --%s <value> to set %q (one of: %s).\nIt is merged into the JSON body; if the body also sets %q to a different value\nthe command fails.", f.Flag, f.Key, strings.Join(f.Allowed, ", "), f.Key)
+	}
+	return b.String()
 }
 
 // CompactList is a list's default discovery shape: an item reduced to the fields that say
@@ -340,6 +415,7 @@ func makeCreateCmd(def ResourceDef) *cobra.Command {
 	var bodyFlag string
 	var isTest bool
 	var workflowAlias string
+	var enumValues map[string]*string
 
 	long := fmt.Sprintf(`Create a new %s. Pass the JSON body via --body or stdin.
 
@@ -352,6 +428,7 @@ This allows piping JSON: echo '{"key":"value"}' | altscore %s create`, def.Singu
 	if def.WorkflowAlias {
 		long += "\n\nUse --workflow-alias <alias> to scope this entity to a workflow.\nWithout it the entity will NOT appear in that workflow's builder pickers\n(rule trees / scorecards / mapping tables / evaluation rules are surfaced\nin the v2 builder by matching workflowAlias)."
 	}
+	long += enumBodyFlagsHelp(def.EnumBodyFlags)
 	if def.CreateSchema != "" {
 		long += "\n\nRequest body fields:\n" + def.CreateSchema
 	}
@@ -377,7 +454,12 @@ This allows piping JSON: echo '{"key":"value"}' | altscore %s create`, def.Singu
 				return err
 			}
 
-			body, err := readBody(bodyFlag)
+			body, err := readBodyOrFlagsOnly(bodyFlag, enumValues)
+			if err != nil {
+				return err
+			}
+
+			body, err = applyEnumBodyFlags(body, def.EnumBodyFlags, enumValues, def.Singular)
 			if err != nil {
 				return err
 			}
@@ -420,6 +502,7 @@ This allows piping JSON: echo '{"key":"value"}' | altscore %s create`, def.Singu
 	if def.HasTestMode {
 		cmd.Flags().BoolVar(&isTest, "is-test", false, "create as a test record")
 	}
+	enumValues = registerEnumBodyFlags(cmd, def.EnumBodyFlags)
 	if def.WorkflowAlias {
 		cmd.Flags().StringVar(&workflowAlias, "workflow-alias", "", "scope this entity to a workflow alias (required for it to appear in that workflow's builder pickers)")
 	}
@@ -430,6 +513,7 @@ This allows piping JSON: echo '{"key":"value"}' | altscore %s create`, def.Singu
 func makeUpdateCmd(def ResourceDef) *cobra.Command {
 	var bodyFlag string
 	var workflowAlias string
+	var enumValues map[string]*string
 
 	long := fmt.Sprintf(`Update %s %s by ID. Pass a partial JSON body via --body or stdin.
 
@@ -441,6 +525,7 @@ When --body is omitted and stdin is not a terminal, the body is read from stdin.
 	if def.Versioned {
 		long += "\n\n" + versionedUpdateNote(def.Singular)
 	}
+	long += enumBodyFlagsHelp(def.EnumBodyFlags)
 	if def.UpdateSchema != "" {
 		long += "\n\nRequest body fields:\n" + def.UpdateSchema
 	}
@@ -461,7 +546,12 @@ When --body is omitted and stdin is not a terminal, the body is read from stdin.
 				return err
 			}
 
-			body, err := readBody(bodyFlag)
+			body, err := readBodyOrFlagsOnly(bodyFlag, enumValues)
+			if err != nil {
+				return err
+			}
+
+			body, err = applyEnumBodyFlags(body, def.EnumBodyFlags, enumValues, def.Singular)
 			if err != nil {
 				return err
 			}
@@ -494,6 +584,7 @@ When --body is omitted and stdin is not a terminal, the body is read from stdin.
 	if def.WorkflowAlias {
 		cmd.Flags().StringVar(&workflowAlias, "workflow-alias", "", "scope (or re-scope) this entity to a workflow alias")
 	}
+	enumValues = registerEnumBodyFlags(cmd, def.EnumBodyFlags)
 	return cmd
 }
 
@@ -650,7 +741,7 @@ func readBody(bodyFlag string) (json.RawMessage, error) {
 		}
 		data = []byte(strings.TrimSpace(string(data)))
 		if len(data) == 0 {
-			return nil, fmt.Errorf("no JSON body provided (use --body or pipe via stdin)")
+			return nil, errNoBody
 		}
 		var raw json.RawMessage
 		if err := json.Unmarshal(data, &raw); err != nil {
@@ -659,7 +750,24 @@ func readBody(bodyFlag string) (json.RawMessage, error) {
 		return raw, nil
 	}
 
-	return nil, fmt.Errorf("no JSON body provided (use --body or pipe via stdin)")
+	return nil, errNoBody
+}
+
+// errNoBody is readBody's error when neither --body nor stdin carries JSON.
+var errNoBody = errors.New("no JSON body provided (use --body or pipe via stdin)")
+
+// readBodyOrFlagsOnly is readBody, except that a command run with only EnumBodyFlags set
+// (no --body, nothing on stdin) gets an empty object for the flags to fill.
+func readBodyOrFlagsOnly(bodyFlag string, values map[string]*string) (json.RawMessage, error) {
+	body, err := readBody(bodyFlag)
+	if errors.Is(err, errNoBody) {
+		for _, v := range values {
+			if v != nil && *v != "" {
+				return json.RawMessage(`{}`), nil
+			}
+		}
+	}
+	return body, err
 }
 
 func makeSetTestCmd(def ResourceDef) *cobra.Command {
