@@ -550,6 +550,8 @@ altscore workflows-v2 duplicate <id> --new-label "Copy of X"
 altscore workflows-v2 set-visibility my-wf --show-in-deal=true    # per-surface flags: --hidden, --show-in-customer (default true), --show-in-deal (default false)
 altscore workflows-v2 set-visibility my-wf --hidden=true          # every version of the alias; survives publish/revert
 altscore workflows-v2 set-visibility post-kyc --batch-post-processing=true  # a batch's post-processing flow: runs by hand or when a batch ends; execute-batch refuses it (400 WORKFLOW_IS_BATCH_POST_PROCESSING). Set automatically when a batch policy names it
+altscore workflows-v2 legacy-redirect get kyc-v3                                                   # legacy (v1) workflows redirected here: versionStates per legacy version, availableVersions, readiness
+altscore workflows-v2 legacy-redirect set kyc-v3 --legacy-alias kyc --legacy-version v1 --enabled=true  # /v1/workflows/kyc/v1/execute now runs kyc-v3's latest published version; omit --legacy-version for every version
 altscore workflows-v2 attachments-retention get my-wf            # retentionMinutes null = files kept forever (the default)
 altscore workflows-v2 attachments-retention set my-wf 90         # 90 days (also 12h, 90m; min 60m, max 3650d). DELETES the files of this alias's runs that long after each run finished (hourly pass); records stay, marked expiredAt; irreversible per file. Under 1 day it prints a note: a batch longer than the retention loses its first rows' files before post-processing
 altscore workflows-v2 attachments-retention delete my-wf         # back to keep-forever; already-deleted files stay deleted
