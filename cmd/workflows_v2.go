@@ -386,8 +386,9 @@ func makeWfv2SetVisibilityCmd() *cobra.Command {
 takes true or false; a flag you do not pass is left untouched. The change
 applies to EVERY version of the alias and survives publish and revert.
 
-  --hidden            hide the workflow from the runner page and from every
-                      entity launcher (default false)
+  --hidden            hide the workflow from the runner page and the seller
+                      portal's simulation actions; the Customer and Deal menus
+                      follow their own flags (default false)
   --show-in-customer  list the workflow in the Customer profile actions menu
                       (default true: opt-out)
   --show-in-deal      list the workflow in the Deal actions menu
@@ -425,7 +426,7 @@ At least one flag is required. Returns alias, modifiedCount and the flags sent.`
 		},
 	}
 
-	cmd.Flags().StringVar(&flags.Hidden, "hidden", "", "true|false: hide from the runner page and entity launchers")
+	cmd.Flags().StringVar(&flags.Hidden, "hidden", "", "true|false: hide from the runner page (Customer/Deal menus follow their own flags)")
 	cmd.Flags().StringVar(&flags.ShowInCustomer, "show-in-customer", "", "true|false: list in the Customer profile actions menu (unset = true)")
 	cmd.Flags().StringVar(&flags.ShowInDeal, "show-in-deal", "", "true|false: list in the Deal actions menu (unset = false)")
 	cmd.Flags().StringVar(&flags.BatchPostProcessing, "batch-post-processing", "", "true|false: mark as a batch's post-processing, never run as a batch (unset = false)")
