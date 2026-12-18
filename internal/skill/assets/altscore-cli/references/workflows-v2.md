@@ -480,6 +480,8 @@ For `customer` / `deal` / `asset` write tasks the `sourcesConfig` entries map ea
 
 Each node's full `type` vocabulary and its silent-drop rules are under `schema-guide tasks <customer|deal|asset>` → `sourcesConfig`.
 
+The `asset` task has three operations: `write` (create, or update when `updateIfExists`; answers `asset_id` either way), `read` and `delete`. `delete` takes only the lookup key (`external_id` or `asset_id`), removes the asset with all its fields, answers `{asset_id, deleted}` and does not fail when nothing is found (`deleted: false`). An `asset_field` is stored with the `data_type` of its data model (`money`, `number`, `money_array`, `boolean`, `date`, `string`), and a value that does not fit that type fails the node with `ASSET_FIELD_INVALID_VALUE`: money as `{amount, currency}` or text like `"65000.00 USD"`, money_array as a list of `{key, label?, value: {amount, currency}}`. An empty string in a typed field writes nothing.
+
 > **Attaching contacts to a deal: inline `contacts` ONLY.** The `deal_contact` (singular) and `deal_contacts` (plural) `sourcesConfig` types are **no longer supported**. Attaching deal contacts via `sourcesConfig` is rejected by `apply`. Declare contacts in the **inline `contacts` field** on the deal node instead — it both persists the DealContact rows and emits the per-contact `deal-<id>` output handles needed for scoping. Set `upsertContacts: true` (top-level on the deal task) to let rows resolve/create borrowers by identity. See [Inline `contacts` field](#per-item-output-scoping) below.
 
 #### Workflow CRUD
