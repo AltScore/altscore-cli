@@ -420,6 +420,11 @@ func preflightTasks(spec *composeSpec) error {
 					)
 				}
 			}
+			if taskType == "asset" {
+				if err := checkAssetOperation(ref, task); err != nil {
+					return err
+				}
+			}
 			if taskType == "deal" {
 				dealOp, _ := task["operation"].(string)
 				// READ mode authors contact PICKS, not inline contacts: a node switched from write
@@ -1495,4 +1500,29 @@ func spreadsheetCellsProblem(cfg map[string]any) string {
 		}
 	}
 	return ""
+}
+
+// assetOperations is the asset node's operation vocabulary (borrower-central
+// AssetActivity.asset). An unknown value parses fine and only fails at runtime.
+var assetOperations = map[string]bool{"write": true, "read": true, "delete": true}
+
+func checkAssetOperation(ref string, task map[string]any) error {
+	op, has := task["operation"].(string)
+	if !has || op == "" {
+		return nil
+	}
+	if !assetOperations[op] {
+		return fmt.Errorf(
+			"node ref=%q: asset operation %q is not one of write, read, delete; "+
+				"the runtime fails the node with 'Unknown asset operation'",
+			ref, op,
+		)
+	}
+	if op == "delete" && len(asSlice(task["sourcesConfig"])) > 0 {
+		fmt.Fprintf(os.Stderr,
+			"# warning: node ref=%q: asset operation \"delete\" ignores sourcesConfig; "+
+				"it only reads the lookup key (external_id or asset_id) and removes the asset with all its fields\n",
+			ref)
+	}
+	return nil
 }
