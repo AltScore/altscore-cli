@@ -19,6 +19,8 @@ altscore altdata dictionary <sourceId> v1
 - Reading one source out of `--full`: use `describe`.
 - Reading `.id` off a raw row: the identifier is `.sourceId`.
 
+**Reshaping a source's response for workflows:** tenant transformers (`altscore workflows-v2 sources transformers`), see [workflows-v2](workflows-v2.md#source-transformers-reshape-a-sources-response-once-reuse-it-in-every-workflow).
+
 ### Enabled sources (subscriptions)
 
 A tenant's enabled AltScore sources (the Hub's "Suscripciones") gate AUTHORING, never running. Creating or versioning a task, `workflows-v2 apply` included, that ADDS a source the tenant has not enabled is refused with `SOURCES_NOT_ENABLED` (422; apply reports it as a finding naming the node and `params.sourceIds`). A source the task already had stays allowed, and publish only warns about not-enabled ones. Test sources (`TES-`) and the tenant's own external sources never need enabling.

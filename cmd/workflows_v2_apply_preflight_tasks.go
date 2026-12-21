@@ -214,6 +214,9 @@ func preflightTasks(spec *composeSpec) error {
 					return fmt.Errorf("node ref=%q: %s", ref, problem)
 				}
 			}
+			if err := checkSourceTransformerSelections(ref, task); err != nil {
+				return err
+			}
 		case "notices":
 			cfg, ok := task["noticesConfig"].(map[string]any)
 			if !ok || cfg == nil {
@@ -1523,6 +1526,43 @@ func checkAssetOperation(ref string, task map[string]any) error {
 			"# warning: node ref=%q: asset operation \"delete\" ignores sourcesConfig; "+
 				"it only reads the lookup key (external_id or asset_id) and removes the asset with all its fields\n",
 			ref)
+	}
+	return nil
+}
+
+// sourcesConfig[].transformers names the tenant transformers a source runs, by alias. BC
+// refuses a non-list or a non-string entry at task save, and publish refuses an alias no
+// transformer has; a malformed alias can never exist, so it is caught here, offline.
+// Whether the alias EXISTS is left to the server (publish: SOURCE_TRANSFORMER_NOT_FOUND).
+func checkSourceTransformerSelections(ref string, task map[string]any) error {
+	for i, s := range asSlice(task["sourcesConfig"]) {
+		sm, ok := s.(map[string]any)
+		if !ok {
+			continue
+		}
+		raw, has := sm["transformers"]
+		if !has || raw == nil {
+			continue
+		}
+		list, ok := raw.([]any)
+		if !ok {
+			return fmt.Errorf("node ref=%q: sourcesConfig[%d].transformers must be a list of transformer aliases, got %T", ref, i, raw)
+		}
+		seen := map[string]bool{}
+		for _, a := range list {
+			alias, ok := a.(string)
+			if !ok {
+				return fmt.Errorf("node ref=%q: sourcesConfig[%d].transformers must hold transformer aliases (strings), got %v", ref, i, a)
+			}
+			if problem := transformerAliasProblem(alias); problem != "" {
+				return fmt.Errorf("node ref=%q: sourcesConfig[%d].transformers: %s. "+
+					"List the source's transformers with 'altscore workflows-v2 sources transformers list %v'", ref, i, problem, sm["sourceId"])
+			}
+			if seen[alias] {
+				fmt.Fprintf(os.Stderr, "# warning: node ref=%q: sourcesConfig[%d].transformers lists %q more than once; list it once\n", ref, i, alias)
+			}
+			seen[alias] = true
+		}
 	}
 	return nil
 }

@@ -711,6 +711,9 @@ var residualSpecRefExcludedPaths = map[string]bool{
 	"template.fileLabel":           true,
 	"batchResultsConfig.batchFrom": true,
 	"batchResultsConfig.fields":    true,
+	// altdata-enrichment: transformer aliases, tenant literals keyed by (sourceId, version)
+	// and never node references. A snake_case alias can equal a ref ("riesgo").
+	"sourcesConfig.transformers": true,
 }
 
 func parentSegment(path string) string {
