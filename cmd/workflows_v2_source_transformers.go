@@ -42,6 +42,9 @@ func transformerAliasProblem(alias string) string {
 		return fmt.Sprintf("transformer alias %q must be lowercase letters, digits or '_', start with a letter, "+
 			"and be at most 64 characters (use `name` for a human-readable title)", alias)
 	}
+	if alias == "preview" { // BC reserves it: it is also an endpoint next to /{version}/{alias}
+		return fmt.Sprintf("transformer alias %q is reserved; choose another", alias)
+	}
 	return ""
 }
 
