@@ -971,6 +971,7 @@ already have a hand-assembled body and know exactly what you are sending.`
 	wfv2Group.AddCommand(makeWfv2SpreadsheetGroupCmd())
 	wfv2Group.AddCommand(makeWfv2SourcesStatusCmd())
 	wfv2Group.AddCommand(makeWfv2ExternalSourcesStatusCmd())
+	wfv2Group.AddCommand(makeWfv2SourcesGroupCmd())
 	wfv2Group.AddCommand(makeWfv2AIGroupCmd())
 	wfv2Group.AddCommand(makeWfv2SchemaGuideCmd())
 

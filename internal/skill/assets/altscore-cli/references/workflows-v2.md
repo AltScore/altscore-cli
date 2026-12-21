@@ -676,6 +676,41 @@ altscore workflows-v2 ai suggest-mappings --body '{
 }'
 ```
 
+#### Source transformers (reshape a source's response once, reuse it in every workflow)
+
+A **transformer** is Python the tenant writes against ONE source (`sourceId` + `version`; custom sources are always `v1`) that turns its response into exactly what workflows need: single values, objects or lists of objects. It is keyed by `(sourceId, version, alias)`, alias `^[a-z][a-z0-9_]{0,63}$`. Prefer one over a `compute-variables` node that only digs fields out of a source: it is written once per source, carries its own tests and its declared fields show up in the pickers.
+
+**Code contract.** The code sees `data` (the source's flat variables; a custom source's body), `sourceData` (the structured response; a raw custom source's body) and `meta` (`{sourceId, version, requestedAt, requestId, testCaseId}`), and must assign a dict to `output`. Sandbox: no `os`/`sys`/`print`/`open`, no pandas/numpy, 30 s per run, 256 KiB of output.
+
+```python
+vencidas = [d for d in sourceData["data"]["deudas"] if d["diasVencido"] > 0]
+output = {"score": data["score"], "vencidas": [{"monto": d["monto"]} for d in vencidas]}
+```
+
+**Using it in a workflow.** Select it per source on the `altdata-enrichment` node, then read `transformed.<sourceId>.<alias>.<field>` off that node. The original response stays where it was (`task_outputs.<node>.<sourceId>...`); a node that selects no transformer publishes byte-identical output.
+
+```json
+{"ref": "buro", "type": "altdata-enrichment", "label": "Buro",
+ "sourcesConfig": [{"sourceId": "ECU-PUB-0002", "version": "v1", "transformers": ["riesgo_kyc"]}]}
+```
+
+Downstream: `task_outputs.buro.transformed.ECU-PUB-0002.riesgo_kyc.score` in `inputMappings`. A failing or missing transformer publishes `null` plus a WARNING notice and never fails the node; publish refuses a node that selects an alias with no transformer (`SOURCE_TRANSFORMER_NOT_FOUND`). `apply` checks the alias shape offline.
+
+**EDITS ARE LIVE.** There is no pinning: a save changes every workflow that selects the transformer on its next run. That is why the server runs the saved tests on every save and refuses it while one fails. Iterate with `test` and `preview`, which save nothing.
+
+```bash
+altscore workflows-v2 sources transformers list ECU-PUB-0002 [--version v1]
+altscore workflows-v2 sources transformers get ECU-PUB-0002 v1 riesgo_kyc --code-file riesgo_kyc.py > riesgo_kyc.json
+#   the output IS a spec: edit riesgo_kyc.json / riesgo_kyc.py, then
+altscore workflows-v2 sources transformers test  --file riesgo_kyc.json      # run its tests, save nothing (exit 1 on a failure)
+altscore workflows-v2 sources transformers preview --file riesgo_kyc.json --test "con deuda"   # or --test-case <name> | --example <id> | --inline resp.json | --package <id>
+altscore workflows-v2 sources transformers apply --file riesgo_kyc.json      # PUT, LIVE; a failing test prints the per-test report and saves nothing
+altscore workflows-v2 sources transformers usages ECU-PUB-0002 --alias riesgo_kyc   # which nodes select it
+altscore workflows-v2 sources transformers delete ECU-PUB-0002 v1 riesgo_kyc        # 409 lists the nodes still selecting it
+```
+
+Spec file (`transformers --help` has the full shape): `sourceId`, `sourceVersion` (or `version`), `alias`, `name`, `description`, `code` or `codeFile` (relative to the spec), `fields` (`[{name, type, description?, fields?}]`, types `string number integer boolean date object list`) and `tests` (`[{name, data: {kind: testCase|example|inline, ref|content}, check: {mode: whole_output|fields|types_only, expected}}]`, at most 50). A saved test never points at a package: promote it first with `source-test-cases from-package`.
+
 #### Ergonomic builder helpers (for INCREMENTAL EDIT path)
 
 Before changing a workflow this way, run the question path ([Discovery](#discovery-before-authoring-a-guided-question-path-infer-first-then-ask-in-short-rounds)). These mutate an existing workflow in place. Each handles fetch + lock + autosave internally. **Prefer `apply` for any non-trivial change** — apply is declarative, re-runs the full validation pipeline, and reconciles entity scopes; these helpers are best used for one-off tweaks or interactive exploration where you don't want to maintain a spec file.
