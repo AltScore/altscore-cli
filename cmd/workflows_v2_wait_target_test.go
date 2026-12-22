@@ -153,3 +153,14 @@ func TestExecutionWorkflowIDPrefersTheResponse(t *testing.T) {
 		t.Errorf("async: the v1 record names the version, got %q", got)
 	}
 }
+
+func TestExecutionWorkflowIDOfASingleNodeTest(t *testing.T) {
+	srv, f := newDraftOverActiveBC(t)
+	f.ran = draftWorkflowID
+	c := newTestClient(t, srv.URL)
+	// BC stores a --test-task-id run under its own id; an older BC's async answer says
+	// only executionId, and /v1/executions has no record of it.
+	if got := executionWorkflowID(c, json.RawMessage(`{"executionId":"test-9f"}`), "test-9f"); got != "test-9f" {
+		t.Errorf("a single-node test is polled under its own id, got %q", got)
+	}
+}

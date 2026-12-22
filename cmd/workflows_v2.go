@@ -1543,9 +1543,18 @@ func extractFailureDetail(data json.RawMessage) (failedNodeID, reason string) {
 // executionId, so the run's own record says: the sync response's workflowId, else the v1
 // mirror every v2 run writes before the response (GET /v1/executions/{id}). "" when
 // neither answers.
+// BC prefixes the execution id of a single-node test (execute_workflow.py).
+const singleNodeTestExecutionPrefix = "test-"
+
 func executionWorkflowID(c clientDoer, submitResp json.RawMessage, executionID string) string {
 	if id := jsonStringField(submitResp, "workflowId"); id != "" {
 		return id
+	}
+	// A single-node test (--test-task-id) is stored under its own id: BC saves it
+	// with workflowId = executionId = "test-<uuid>", and before it said so in the
+	// async answer the poll used the real workflow id and got a 404.
+	if strings.HasPrefix(executionID, singleNodeTestExecutionPrefix) {
+		return executionID
 	}
 	data, _, err := c.Do("GET", "borrower_central", "/v1/executions/"+url.PathEscape(executionID), nil)
 	if err != nil {
