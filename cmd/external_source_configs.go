@@ -254,6 +254,7 @@ the paths it offers, and expires_in_resolved is the lifetime the cache will use.
 // caller-supplied input keys, exercising the full request pipeline.
 func makeExternalSourceConfigTestRequestCmd() *cobra.Command {
 	var inputKeysFlag string
+	var testFiles []string
 
 	cmd := &cobra.Command{
 		Use:   "test-request <id>",
@@ -262,9 +263,20 @@ func makeExternalSourceConfigTestRequestCmd() *cobra.Command {
 caller-supplied input keys. Returns the gateway's full response envelope.
 
 Pass the input keys as a JSON object via --input-keys or via stdin. The body
-sent to the backend is { "inputKeys": <your-object> }.`,
+sent to the backend is { "inputKeys": <your-object> }.
+
+--test-file <document>=<path> replaces one of the config's declared documents
+(settings.request_documents) with a local file for THIS test only: the file is
+uploaded privately (the same upload as the Hub's "Archivos de prueba") and sent
+as testDocuments. Repeat it; repeat a document to give it several files (a part
+with allFiles sends them all). A document without --test-file resolves as
+configured. The response then carries "sent": method, content type, size and
+every multipart part (name, content type, size; never a value).`,
 		Example: `  altscore external-source-configs test-request <id> --input-keys '{"taxId":"..."}'
-  echo '{"taxId":"..."}' | altscore external-source-configs test-request <id>`,
+  echo '{"taxId":"..."}' | altscore external-source-configs test-request <id>
+  # test with local files instead of the configured documents
+  altscore external-source-configs test-request <id> --input-keys '{"ruc":"..."}' \
+    --test-file cedula=./cedula.jpg --test-file certificado_ruc=./ruc.pdf`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := loadClient()
@@ -279,7 +291,15 @@ sent to the backend is { "inputKeys": <your-object> }.`,
 				return fmt.Errorf("provide inputKeys via --input-keys or stdin: %w", err)
 			}
 
-			wrapped, err := json.Marshal(map[string]json.RawMessage{"inputKeys": inputKeys})
+			payload := map[string]any{"inputKeys": inputKeys}
+			docs, err := uploadTestDocuments(c, testFiles, cmd.ErrOrStderr())
+			if err != nil {
+				return err
+			}
+			if docs != nil {
+				payload["testDocuments"] = docs
+			}
+			wrapped, err := json.Marshal(payload)
 			if err != nil {
 				return err
 			}
@@ -294,6 +314,7 @@ sent to the backend is { "inputKeys": <your-object> }.`,
 	}
 
 	cmd.Flags().StringVar(&inputKeysFlag, "input-keys", "", "inputKeys JSON object (or pipe via stdin)")
+	cmd.Flags().StringArrayVar(&testFiles, "test-file", nil, "<document>=<path>: send a local file as that declared document in this test only (repeatable)")
 	return cmd
 }
 

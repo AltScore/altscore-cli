@@ -139,3 +139,10 @@ altscore external-source-configs test-request <id> --input-keys '{"person_id":"<
 ```
 
 Invalid file settings are refused with HTTP 400 `EXTERNAL_SOURCE_INVALID_FILE_SETTINGS` on create, update and test-request; the message names the key and the problem. Declare `document_id` / `person_id` in `input_schema` so the workflow node maps them.
+
+**Test with local files.** `--test-file <document>=<path>` (repeatable; repeat a document for an `allFiles` part) uploads the file privately and sends it as `testDocuments`, replacing that declared document for this test only (nothing in the config changes); a document without it resolves as configured. Only declared keys and files of your own tenant are accepted (400 `HTTP_TEST_DOCUMENTS_INVALID`). The response then carries `sent`: method, content type, size, the documents (`source: testUpload`) and every multipart part, never a value:
+
+```bash
+altscore external-source-configs test-request <id> --input-keys '{"ruc":"<ruc>"}' \
+  --test-file cedula=./cedula.jpg --test-file certificado_ruc=./ruc.pdf
+```

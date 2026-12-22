@@ -802,6 +802,7 @@ The runtime resolver accepts these leading namespaces — anything else fails wi
 - `multipart` non-empty ⇒ `body` must be empty and `method` POST/PUT/PATCH. Any `Content-Type` header you set is replaced by `multipart/form-data; boundary=...`. A missing `required: false` document drops its part.
 - The task output gets a content-free `multipart` summary (field, fileName, contentType, sizeBytes) next to the `documents` one.
 - `apply` rewrites spec refs in `text` / `fileName` (bare `{{<ref>.<f>}}` and `{{task_outputs.<ref>...}}`) and orders the node after them, exactly like `body`; preflight refuses a part with both/neither of `document`/`text`, an undeclared document, GET/DELETE, or `body` + `multipart` before any request.
+- Test one http node with local files: `altscore workflows-v2 execute <workflowId> --test-task-id <task id> --test-file <document>=<path>` (repeatable; the task id from `tasks-v2 get <alias>`). The files replace those declared documents in that single-node test only (header `X-Test-Documents`; BC refuses it without `--test-task-id`). For a full run, declare the input `{"type":"string","format":"document-url"}` instead: the Hub's run form then offers an upload.
 - `url` sources must be https on the attachment allowlist. An ask-file variable qualifies, but it is a 60-minute signed URL: prefer `documentId` / `borrowerId`+`documentKey` when the run may happen later (batch, retry).
 - Full contract: `altscore workflows-v2 schema-guide tasks http`.
 
