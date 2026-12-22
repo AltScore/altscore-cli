@@ -67,6 +67,14 @@ func templateDependencyRefs(task map[string]any) []string {
 				fields = append(fields, s)
 			}
 		}
+		for _, p := range httpMultipartTemplateFields(task) {
+			// Templates only, like rewriteRefsInTaskTemplates: a literal fileName such as
+			// "end.pdf" is not a bare ref path, and reading it as one ordered the node
+			// after "end" (a cycle when the graph runs the other way).
+			if s := p.part[p.key].(string); strings.Contains(s, "{{") {
+				fields = append(fields, s)
+			}
+		}
 	case "end":
 		if endCfg, ok := task["endConfig"].(map[string]any); ok {
 			if s, ok := endCfg["outputJson"].(string); ok && s != "" {
@@ -469,6 +477,14 @@ func rewriteRefsInTaskTemplates(task map[string]any, refMap map[string]string) e
 				task[field] = out
 			}
 		}
+		// multipart[].text and .fileName render like body, so they take the same rewrite.
+		for _, p := range httpMultipartTemplateFields(task) {
+			out, err := rewriteField(p.path, p.part[p.key].(string))
+			if err != nil {
+				return err
+			}
+			p.part[p.key] = out
+		}
 	case "end":
 		endCfg, _ := task["endConfig"].(map[string]any)
 		if endCfg != nil {
@@ -648,6 +664,37 @@ func rewriteRefsInTaskTemplates(task map[string]any, refMap map[string]string) e
 	return nil
 }
 
+// httpMultipartField is one template-bearing string of an http task's multipart part.
+type httpMultipartField struct {
+	path string         // multipart[<i>].<key>, for error messages
+	part map[string]any // the part itself, so a rewrite can write back in place
+	key  string         // "text" or "fileName"
+}
+
+// httpMultipartTemplateFields lists the non-empty multipart[].text and
+// multipart[].fileName strings, in part order. Both are templates the runtime
+// renders like body; field, document and contentType are literals.
+func httpMultipartTemplateFields(task map[string]any) []httpMultipartField {
+	parts, _ := task["multipart"].([]any)
+	var out []httpMultipartField
+	for i, raw := range parts {
+		part, _ := raw.(map[string]any)
+		if part == nil {
+			continue
+		}
+		for _, key := range []string{"text", "fileName"} {
+			if s, ok := part[key].(string); ok && s != "" {
+				out = append(out, httpMultipartField{
+					path: fmt.Sprintf("multipart[%d].%s", i, key),
+					part: part,
+					key:  key,
+				})
+			}
+		}
+	}
+	return out
+}
+
 // Field names where a string may coincidentally equal a spec-local ref without
 // being a missed rewrite. Conservative on purpose: excluding too much blinds the guard.
 var residualSpecRefExcludedFields = map[string]bool{
@@ -711,6 +758,12 @@ var residualSpecRefExcludedPaths = map[string]bool{
 	"template.fileLabel":           true,
 	"batchResultsConfig.batchFrom": true,
 	"batchResultsConfig.fields":    true,
+	// http multipart: a form field name, a documents[].key and a MIME type are literals
+	// (a field named "score" next to a node ref "score" is not a missed rewrite).
+	"multipart.field":       true,
+	"multipart.document":    true,
+	"multipart.contentType": true,
+	"documents.key":         true,
 	// altdata-enrichment: transformer aliases, tenant literals keyed by (sourceId, version)
 	// and never node references. A snake_case alias can equal a ref ("riesgo").
 	"sourcesConfig.transformers": true,

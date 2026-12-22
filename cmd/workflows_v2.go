@@ -1285,6 +1285,9 @@ type wfv2ExecHeaders struct {
 	testTimeoutSeconds int
 	storeLogs          string
 	executionMode      string
+	testFiles          []string
+	// X-Test-Documents, filled by resolveTestFiles once the files are uploaded.
+	testDocuments string
 }
 
 func (h wfv2ExecHeaders) asMap() map[string]string {
@@ -1300,6 +1303,9 @@ func (h wfv2ExecHeaders) asMap() map[string]string {
 	}
 	if h.testTaskID != "" {
 		out["X-Test-Task-Id"] = h.testTaskID
+	}
+	if h.testDocuments != "" {
+		out["X-Test-Documents"] = h.testDocuments
 	}
 	if h.testTimeoutSeconds > 0 {
 		out["X-Test-Timeout-Seconds"] = strconv.Itoa(h.testTimeoutSeconds)
@@ -1318,6 +1324,7 @@ func bindExecHeaderFlags(cmd *cobra.Command, h *wfv2ExecHeaders) {
 	cmd.Flags().BoolVar(&h.test, "test", false, "mark the execution as test: non-billable and hidden from metrics/default lists (injects the 'test' tag). Side effects still run -- not a dry run.")
 	cmd.Flags().StringVar(&h.testTaskID, "test-task-id", "", "X-Test-Task-Id -- test a SINGLE task/node in isolation (distinct from --test, which marks the whole run)")
 	cmd.Flags().IntVar(&h.testTimeoutSeconds, "test-timeout-seconds", 0, "X-Test-Timeout-Seconds (single-task test harness)")
+	cmd.Flags().StringArrayVar(&h.testFiles, "test-file", nil, "<document>=<path>: with --test-task-id on an http node, send a local file as that declared document (X-Test-Documents; repeatable)")
 	cmd.Flags().StringVar(&h.storeLogs, "store-logs", "", `X-Store-Logs ("true"/"false")`)
 	cmd.Flags().StringVar(&h.executionMode, "execution-mode", "", `X-Execution-Mode ("sync"/"async")`)
 }
@@ -1536,9 +1543,18 @@ func extractFailureDetail(data json.RawMessage) (failedNodeID, reason string) {
 // executionId, so the run's own record says: the sync response's workflowId, else the v1
 // mirror every v2 run writes before the response (GET /v1/executions/{id}). "" when
 // neither answers.
+// BC prefixes the execution id of a single-node test (execute_workflow.py).
+const singleNodeTestExecutionPrefix = "test-"
+
 func executionWorkflowID(c clientDoer, submitResp json.RawMessage, executionID string) string {
 	if id := jsonStringField(submitResp, "workflowId"); id != "" {
 		return id
+	}
+	// A single-node test (--test-task-id) is stored under its own id: BC saves it
+	// with workflowId = executionId = "test-<uuid>", and before it said so in the
+	// async answer the poll used the real workflow id and got a 404.
+	if strings.HasPrefix(executionID, singleNodeTestExecutionPrefix) {
+		return executionID
 	}
 	data, _, err := c.Do("GET", "borrower_central", "/v1/executions/"+url.PathEscape(executionID), nil)
 	if err != nil {
@@ -1685,18 +1701,27 @@ from 'altscore executions get-output <executionId>'.`,
   altscore workflows-v2 execute <id> --body '{...}' --execution-mode async --tags smoke
   altscore workflows-v2 execute <id> --body '{...}' --wait --timeout 10m
   # a file input (format file-ref): uploads the file and sets its reference
-  altscore workflows-v2 execute <id> --input-file matriz=./matriz.xlsx --body '{"cedula":"..."}' --test --wait`,
+  altscore workflows-v2 execute <id> --input-file matriz=./matriz.xlsx --body '{"cedula":"..."}' --test --wait
+  # test one http node with a local file in place of its declared document
+  altscore workflows-v2 execute <id> --test-task-id <task id> --test-file cedula=./foto.jpg`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := loadClient()
 			if err != nil {
 				return err
 			}
-			body, err := readBodyOrEmpty(bodyFlag, inputFiles)
+			body, err := readBodyOrEmpty(bodyFlag, append(append([]string{}, inputFiles...), headers.testFiles...))
 			if err != nil {
 				return err
 			}
+			// Test files are checked before --input-file uploads anything.
+			if err := checkSingleNodeTestFiles(headers.testFiles, headers.testTaskID); err != nil {
+				return err
+			}
 			if body, err = withInputFiles(c, body, inputFiles, cmd.ErrOrStderr()); err != nil {
+				return err
+			}
+			if headers.testDocuments, err = testDocumentsHeader(c, headers.testFiles, headers.testTaskID, cmd.ErrOrStderr()); err != nil {
 				return err
 			}
 			if !skipStatusCheck {
@@ -1788,11 +1813,18 @@ from 'altscore executions get-output <executionId>'.`,
 			if err != nil {
 				return err
 			}
-			body, err := readBodyOrEmpty(bodyFlag, inputFiles)
+			body, err := readBodyOrEmpty(bodyFlag, append(append([]string{}, inputFiles...), headers.testFiles...))
 			if err != nil {
 				return err
 			}
+			// Test files are checked before --input-file uploads anything.
+			if err := checkSingleNodeTestFiles(headers.testFiles, headers.testTaskID); err != nil {
+				return err
+			}
 			if body, err = withInputFiles(c, body, inputFiles, cmd.ErrOrStderr()); err != nil {
+				return err
+			}
+			if headers.testDocuments, err = testDocumentsHeader(c, headers.testFiles, headers.testTaskID, cmd.ErrOrStderr()); err != nil {
 				return err
 			}
 			if wait.wait && !cmd.Flags().Changed("execution-mode") {

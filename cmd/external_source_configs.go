@@ -105,7 +105,35 @@ here: altscore api POST /v1/stores/secrets).
                                  or not: "id": {{id}} = "id": "{{id}}"
     request_timeout              seconds
     network                      use set-network instead of editing it here
-    input_schema                 list of {field, required, label_en, label_es}`
+    input_schema                 list of {field, required, label_en, label_es}
+
+  Files (all optional; absent = the source behaves as before; POST/PUT/PATCH only):
+    request_documents            list of {key, documentId | borrowerId+documentKey
+                                 | url, required (default true)}, like the http
+                                 node's documents; values take {{variable}} from
+                                 the inputs. url must be https on the attachment
+                                 allowlist (our signed file URLs). Fetched inside
+                                 the call only (20MB per file and per request);
+                                 never stored or logged
+    {{documents.<key>.base64}}   in request_body / request_body_template (JSON or
+                                 XML): the newest file of that document; also
+                                 .fileName .mimeType .extension .sizeBytes .sha256.
+                                 A missing optional document fills null
+    request_body_mode            "multipart" sends request_multipart as
+                                 multipart/form-data; request_body and
+                                 request_body_template are then ignored
+    request_multipart            list of parts, exactly one of document | text:
+                                   {field, document, fileName?, contentType?, allFiles?}
+                                     document = a request_documents key, sent as a
+                                     file part (newest file; allFiles: true sends
+                                     each file under the same field); fileName is
+                                     a template
+                                   {field, text}
+                                     a plain form field; {{variable}},
+                                     {{secret:<id>}}, {{documents.<key>.fileName}}
+                                 Ignored unless request_body_mode is "multipart".
+    Invalid file settings answer 400 EXTERNAL_SOURCE_INVALID_FILE_SETTINGS on
+    create, update and test-request.`
 
 // makeExternalSourceConfigUpdateCmd implements `update <id>` against the
 // resource's PUT endpoint. The backend applies exclude_unset to the TOP-LEVEL
@@ -143,7 +171,21 @@ Request body fields (all optional):
       token_response_path: "data.token",
       token_cache_key: "provider-token-cache"
     })}' | altscore external-source-configs update <id>
-  altscore external-source-configs test-auth <id>`,
+  altscore external-source-configs test-auth <id>
+
+  # Send a borrower document (its id received as input) and two fields as multipart/form-data
+  altscore external-source-configs get <id> | jq '{settings: (.settings + {
+      request_method: "POST",
+      request_documents: [{key: "id_front", documentId: "{{document_id}}", required: true}],
+      request_body_mode: "multipart",
+      request_multipart: [
+        {field: "image", document: "id_front", fileName: "{{person_id}}.jpg"},
+        {field: "person_id", text: "{{person_id}}"},
+        {field: "api_key", text: "{{secret:provider-key}}"}
+      ]
+    })}' | altscore external-source-configs update <id>
+  altscore external-source-configs test-request <id> \
+    --input-keys '{"person_id":"0000000000","document_id":"<document-id>"}'`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := loadClient()
@@ -212,6 +254,7 @@ the paths it offers, and expires_in_resolved is the lifetime the cache will use.
 // caller-supplied input keys, exercising the full request pipeline.
 func makeExternalSourceConfigTestRequestCmd() *cobra.Command {
 	var inputKeysFlag string
+	var testFiles []string
 
 	cmd := &cobra.Command{
 		Use:   "test-request <id>",
@@ -220,9 +263,20 @@ func makeExternalSourceConfigTestRequestCmd() *cobra.Command {
 caller-supplied input keys. Returns the gateway's full response envelope.
 
 Pass the input keys as a JSON object via --input-keys or via stdin. The body
-sent to the backend is { "inputKeys": <your-object> }.`,
+sent to the backend is { "inputKeys": <your-object> }.
+
+--test-file <document>=<path> replaces one of the config's declared documents
+(settings.request_documents) with a local file for THIS test only: the file is
+uploaded privately (the same upload as the Hub's "Archivos de prueba") and sent
+as testDocuments. Repeat it; repeat a document to give it several files (a part
+with allFiles sends them all). A document without --test-file resolves as
+configured. The response then carries "sent": method, content type, size and
+every multipart part (name, content type, size; never a value).`,
 		Example: `  altscore external-source-configs test-request <id> --input-keys '{"taxId":"..."}'
-  echo '{"taxId":"..."}' | altscore external-source-configs test-request <id>`,
+  echo '{"taxId":"..."}' | altscore external-source-configs test-request <id>
+  # test with local files instead of the configured documents
+  altscore external-source-configs test-request <id> --input-keys '{"ruc":"..."}' \
+    --test-file cedula=./cedula.jpg --test-file certificado_ruc=./ruc.pdf`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := loadClient()
@@ -237,7 +291,15 @@ sent to the backend is { "inputKeys": <your-object> }.`,
 				return fmt.Errorf("provide inputKeys via --input-keys or stdin: %w", err)
 			}
 
-			wrapped, err := json.Marshal(map[string]json.RawMessage{"inputKeys": inputKeys})
+			payload := map[string]any{"inputKeys": inputKeys}
+			docs, err := uploadTestDocuments(c, testFiles, cmd.ErrOrStderr())
+			if err != nil {
+				return err
+			}
+			if docs != nil {
+				payload["testDocuments"] = docs
+			}
+			wrapped, err := json.Marshal(payload)
 			if err != nil {
 				return err
 			}
@@ -252,6 +314,7 @@ sent to the backend is { "inputKeys": <your-object> }.`,
 	}
 
 	cmd.Flags().StringVar(&inputKeysFlag, "input-keys", "", "inputKeys JSON object (or pipe via stdin)")
+	cmd.Flags().StringArrayVar(&testFiles, "test-file", nil, "<document>=<path>: send a local file as that declared document in this test only (repeatable)")
 	return cmd
 }
 
