@@ -160,3 +160,13 @@ Mechanism 2, invisible from root.go. 10 files self-register their command from t
 - **Errors**: Return `fmt.Errorf(...)` with context; Cobra handles printing
 - **No external test frameworks.** Use stdlib `testing` package only.
 - **CLI framework**: Cobra. Use `RunE` (not `Run`) so errors propagate.
+
+## Skills and MCPs
+
+`setup-skills` (`AltScore/engineering-tools`) installs a set of skills and MCPs for every engineer.
+Evaluate them at the start of a task and use the ones it calls for.
+
+- `regressions` before shipping a behaviour change.
+- What a person reads (help text, error messages on stderr, the workflows-v2 spreadsheet template) is
+  an interface too: `impeccable` (`clarify`) reviews its wording, `ui-workflow` and
+  `frontend-design` its layout. JSON on stdout stays exactly as it is.
