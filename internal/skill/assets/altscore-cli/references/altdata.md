@@ -143,6 +143,7 @@ Invalid file settings are refused with HTTP 400 `EXTERNAL_SOURCE_INVALID_FILE_SE
 **Test with local files.** `--test-file <document>=<path>` (repeatable; repeat a document for an `allFiles` part) uploads the file privately and sends it as `testDocuments`, replacing that declared document for this test only (nothing in the config changes); a document without it resolves as configured. Only declared keys and files of your own tenant are accepted (400 `HTTP_TEST_DOCUMENTS_INVALID`). The response then carries `sent`: method, content type, size, the documents (`source: testUpload`) and every multipart part, never a value:
 
 ```bash
-altscore external-source-configs test-request <id> --input-keys '{"ruc":"<ruc>"}' \
-  --test-file cedula=./cedula.jpg --test-file certificado_ruc=./ruc.pdf
+# the config above, with a local image as id_front instead of the borrower document
+altscore external-source-configs test-request <id> --input-keys '{"person_id":"<id-number>"}' \
+  --test-file id_front=./id-front.jpg
 ```

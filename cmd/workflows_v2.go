@@ -1714,6 +1714,10 @@ from 'altscore executions get-output <executionId>'.`,
 			if err != nil {
 				return err
 			}
+			// Test files are checked before --input-file uploads anything.
+			if err := checkSingleNodeTestFiles(headers.testFiles, headers.testTaskID); err != nil {
+				return err
+			}
 			if body, err = withInputFiles(c, body, inputFiles, cmd.ErrOrStderr()); err != nil {
 				return err
 			}
@@ -1811,6 +1815,10 @@ from 'altscore executions get-output <executionId>'.`,
 			}
 			body, err := readBodyOrEmpty(bodyFlag, append(append([]string{}, inputFiles...), headers.testFiles...))
 			if err != nil {
+				return err
+			}
+			// Test files are checked before --input-file uploads anything.
+			if err := checkSingleNodeTestFiles(headers.testFiles, headers.testTaskID); err != nil {
 				return err
 			}
 			if body, err = withInputFiles(c, body, inputFiles, cmd.ErrOrStderr()); err != nil {

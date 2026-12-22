@@ -123,3 +123,33 @@ func TestExecHeadersCarryTestDocumentsOnlyWhenSet(t *testing.T) {
 		t.Fatalf("header missing: %v", h.asMap())
 	}
 }
+
+func TestCheckSingleNodeTestFilesRunsBeforeAnyUpload(t *testing.T) {
+	dir := t.TempDir()
+	ok := filepath.Join(dir, "cedula.jpg")
+	os.WriteFile(ok, []byte("jpg"), 0o600)
+	if err := checkSingleNodeTestFiles(nil, ""); err != nil {
+		t.Fatalf("no --test-file is a no-op, got %v", err)
+	}
+	if err := checkSingleNodeTestFiles([]string{"cedula=" + ok}, ""); err == nil {
+		t.Fatal("test files without --test-task-id must be refused")
+	}
+	if err := checkSingleNodeTestFiles([]string{"cedula=" + filepath.Join(dir, "nope.pdf")}, "task-1"); err == nil {
+		t.Fatal("a missing path must be refused before uploading")
+	}
+	if err := checkSingleNodeTestFiles([]string{"cedula=" + ok}, "task-1"); err != nil {
+		t.Fatalf("a readable file passes, got %v", err)
+	}
+}
+
+func TestCheckTestFilesRefusesAnUnreadableFile(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads any file")
+	}
+	dir := t.TempDir()
+	locked := filepath.Join(dir, "ruc.pdf")
+	os.WriteFile(locked, []byte("pdf"), 0o000)
+	if _, _, err := checkTestFiles([]string{"ruc=" + locked}); err == nil || !strings.Contains(err.Error(), "cannot read") {
+		t.Fatalf("an unreadable file must be refused before any upload, got %v", err)
+	}
+}

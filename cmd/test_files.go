@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 
 	"github.com/AltScore/altscore-cli/internal/client"
@@ -55,6 +56,42 @@ func parseTestFileSpecs(specs []string) ([]string, map[string][]string, error) {
 	return order, byKey, nil
 }
 
+// checkTestFiles validates every --test-file without uploading anything: the spec,
+// BC's limits, and that each path is a file this process can read. Callers run it
+// before ANY upload (--input-file included), so a mistake leaves nothing uploaded.
+func checkTestFiles(specs []string) ([]string, map[string][]string, error) {
+	order, byKey, err := parseTestFileSpecs(specs)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, key := range order {
+		for _, path := range byKey[key] {
+			if _, err := checkUploadableFile(path); err != nil {
+				return nil, nil, fmt.Errorf("--test-file %s: %w", key, err)
+			}
+			f, err := os.Open(path)
+			if err != nil {
+				return nil, nil, fmt.Errorf("--test-file %s: cannot read %s: %w", key, path, err)
+			}
+			f.Close()
+		}
+	}
+	return order, byKey, nil
+}
+
+// checkSingleNodeTestFiles is checkTestFiles plus the rule BC enforces on the header:
+// test files only go with --test-task-id.
+func checkSingleNodeTestFiles(specs []string, testTaskID string) error {
+	if len(specs) == 0 {
+		return nil
+	}
+	if strings.TrimSpace(testTaskID) == "" {
+		return fmt.Errorf("--test-file only applies to a single-node test: pass --test-task-id <task id> too (tasks-v2 get <alias> shows it)")
+	}
+	_, _, err := checkTestFiles(specs)
+	return err
+}
+
 // uploadTestDocuments uploads every --test-file and returns the testDocuments object,
 // or nil when there are none. Every path is checked before the first upload, so a
 // typo in the last one does not leave the first ones uploaded for nothing.
@@ -62,16 +99,9 @@ func uploadTestDocuments(c *client.Client, specs []string, stderr io.Writer) (ma
 	if len(specs) == 0 {
 		return nil, nil
 	}
-	order, byKey, err := parseTestFileSpecs(specs)
+	order, byKey, err := checkTestFiles(specs)
 	if err != nil {
 		return nil, err
-	}
-	for _, key := range order {
-		for _, path := range byKey[key] {
-			if _, err := checkUploadableFile(path); err != nil {
-				return nil, fmt.Errorf("--test-file %s: %w", key, err)
-			}
-		}
 	}
 	docs := map[string][]testDocumentFile{}
 	for _, key := range order {
@@ -93,8 +123,8 @@ func testDocumentsHeader(c *client.Client, specs []string, testTaskID string, st
 	if len(specs) == 0 {
 		return "", nil
 	}
-	if strings.TrimSpace(testTaskID) == "" {
-		return "", fmt.Errorf("--test-file only applies to a single-node test: pass --test-task-id <task id> too (tasks-v2 get <alias> shows it)")
+	if err := checkSingleNodeTestFiles(specs, testTaskID); err != nil {
+		return "", err
 	}
 	docs, err := uploadTestDocuments(c, specs, stderr)
 	if err != nil {

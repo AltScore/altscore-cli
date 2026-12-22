@@ -68,7 +68,12 @@ func templateDependencyRefs(task map[string]any) []string {
 			}
 		}
 		for _, p := range httpMultipartTemplateFields(task) {
-			fields = append(fields, p.part[p.key].(string))
+			// Templates only, like rewriteRefsInTaskTemplates: a literal fileName such as
+			// "end.pdf" is not a bare ref path, and reading it as one ordered the node
+			// after "end" (a cycle when the graph runs the other way).
+			if s := p.part[p.key].(string); strings.Contains(s, "{{") {
+				fields = append(fields, s)
+			}
 		}
 	case "end":
 		if endCfg, ok := task["endConfig"].(map[string]any); ok {

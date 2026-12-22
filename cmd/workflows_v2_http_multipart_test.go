@@ -106,6 +106,20 @@ func TestTemplateDependencyRefs_MultipartCounts(t *testing.T) {
 	}
 }
 
+func TestTemplateDependencyRefs_MultipartLiteralIsNotARef(t *testing.T) {
+	// "end.pdf" reads like a bare <ref>.<path>; counting it ordered the node after a
+	// downstream "end" and apply failed with a cycle.
+	task := multipartHTTPTask("upload", []any{
+		map[string]any{"field": "front", "document": "cedula", "fileName": "end.pdf"},
+		map[string]any{"field": "note", "text": "scoring.v1"},
+	})
+	for _, ref := range templateDependencyRefs(task) {
+		if ref == "end" || ref == "scoring" {
+			t.Errorf("literal multipart values are not dependencies, got %q", ref)
+		}
+	}
+}
+
 func TestTemplateDependencyRefs_NoMultipartUnchanged(t *testing.T) {
 	task := map[string]any{"type": "http", "url": "https://x.test", "body": `{"a": "{{scoring.x}}"}`}
 	got := templateDependencyRefs(task)
@@ -185,6 +199,15 @@ func TestPreflightTasks_MultipartRejections(t *testing.T) {
 		{"allFiles on text", func(task map[string]any) {
 			task["multipart"] = []any{map[string]any{"field": "f", "text": "x", "allFiles": true}}
 		}, "allFiles only applies to a document part"},
+		{"fileName not a string", func(task map[string]any) {
+			task["multipart"] = []any{map[string]any{"field": "f", "document": "cedula", "fileName": 5}}
+		}, "fileName must be a string"},
+		{"contentType not a string", func(task map[string]any) {
+			task["multipart"] = []any{map[string]any{"field": "f", "document": "cedula", "contentType": true}}
+		}, "contentType must be a string"},
+		{"allFiles not a boolean", func(task map[string]any) {
+			task["multipart"] = []any{map[string]any{"field": "f", "document": "cedula", "allFiles": "yes"}}
+		}, "allFiles must be true or false"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

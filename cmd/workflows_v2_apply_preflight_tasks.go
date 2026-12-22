@@ -1647,6 +1647,20 @@ func preflightHttpMultipart(ref string, task map[string]any) error {
 			}
 			continue
 		}
+		for _, k := range []string{"fileName", "contentType"} {
+			if v, ok := part[k]; ok && v != nil {
+				if _, isString := v.(string); !isString {
+					return fmt.Errorf("node ref=%q: http task multipart[%d] (%q): %s must be a string, got %T",
+						ref, i, field, k, v)
+				}
+			}
+		}
+		if v, ok := part["allFiles"]; ok && v != nil {
+			if _, isBool := v.(bool); !isBool {
+				return fmt.Errorf("node ref=%q: http task multipart[%d] (%q): allFiles must be true or false, got %T",
+					ref, i, field, v)
+			}
+		}
 		if !documentKeys[doc] {
 			declared := sortedKeys(documentKeys)
 			return fmt.Errorf("node ref=%q: http task multipart[%d] (%q) sends document %q, which "+
