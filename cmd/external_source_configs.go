@@ -105,7 +105,35 @@ here: altscore api POST /v1/stores/secrets).
                                  or not: "id": {{id}} = "id": "{{id}}"
     request_timeout              seconds
     network                      use set-network instead of editing it here
-    input_schema                 list of {field, required, label_en, label_es}`
+    input_schema                 list of {field, required, label_en, label_es}
+
+  Files (all optional; absent = the source behaves as before; POST/PUT/PATCH only):
+    request_documents            list of {key, documentId | borrowerId+documentKey
+                                 | url, required (default true)}, like the http
+                                 node's documents; values take {{variable}} from
+                                 the inputs. url must be https on the attachment
+                                 allowlist (our signed file URLs). Fetched inside
+                                 the call only (20MB per file and per request);
+                                 never stored or logged
+    {{documents.<key>.base64}}   in request_body / request_body_template (JSON or
+                                 XML): the newest file of that document; also
+                                 .fileName .mimeType .extension .sizeBytes .sha256.
+                                 A missing optional document fills null
+    request_body_mode            "multipart" sends request_multipart as
+                                 multipart/form-data; request_body and
+                                 request_body_template are then ignored
+    request_multipart            list of parts, exactly one of document | text:
+                                   {field, document, fileName?, contentType?, allFiles?}
+                                     document = a request_documents key, sent as a
+                                     file part (newest file; allFiles: true sends
+                                     each file under the same field); fileName is
+                                     a template
+                                   {field, text}
+                                     a plain form field; {{variable}},
+                                     {{secret:<id>}}, {{documents.<key>.fileName}}
+                                 Ignored unless request_body_mode is "multipart".
+    Invalid file settings answer 400 EXTERNAL_SOURCE_INVALID_FILE_SETTINGS on
+    create, update and test-request.`
 
 // makeExternalSourceConfigUpdateCmd implements `update <id>` against the
 // resource's PUT endpoint. The backend applies exclude_unset to the TOP-LEVEL
@@ -143,7 +171,21 @@ Request body fields (all optional):
       token_response_path: "data.token",
       token_cache_key: "provider-token-cache"
     })}' | altscore external-source-configs update <id>
-  altscore external-source-configs test-auth <id>`,
+  altscore external-source-configs test-auth <id>
+
+  # Send a borrower document (its id received as input) and two fields as multipart/form-data
+  altscore external-source-configs get <id> | jq '{settings: (.settings + {
+      request_method: "POST",
+      request_documents: [{key: "id_front", documentId: "{{document_id}}", required: true}],
+      request_body_mode: "multipart",
+      request_multipart: [
+        {field: "image", document: "id_front", fileName: "{{person_id}}.jpg"},
+        {field: "person_id", text: "{{person_id}}"},
+        {field: "api_key", text: "{{secret:provider-key}}"}
+      ]
+    })}' | altscore external-source-configs update <id>
+  altscore external-source-configs test-request <id> \
+    --input-keys '{"person_id":"0000000000","document_id":"<document-id>"}'`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := loadClient()

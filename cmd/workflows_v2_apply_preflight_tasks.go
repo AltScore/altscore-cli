@@ -104,6 +104,9 @@ func preflightTasks(spec *composeSpec) error {
 			if u, _ := task["url"].(string); u == "" {
 				return fmt.Errorf("node ref=%q: http task requires 'url'", ref)
 			}
+			if err := preflightHttpMultipart(ref, task); err != nil {
+				return err
+			}
 		case "data-store-write":
 			cfg := asMap(task["dataStoreWriteConfig"])
 			if t, _ := cfg["tableName"].(string); t == "" {
@@ -1562,6 +1565,94 @@ func checkSourceTransformerSelections(ref string, task map[string]any) error {
 				fmt.Fprintf(os.Stderr, "# warning: node ref=%q: sourcesConfig[%d].transformers lists %q more than once; list it once\n", ref, i, alias)
 			}
 			seen[alias] = true
+		}
+	}
+	return nil
+}
+
+// preflightHttpMultipart mirrors BC's HttpMultipartPart / validate_multipart_parts
+// (app/model/workflows_v2/task.py) so a malformed multipart fails here with a clear
+// message instead of in the server oracle. Absent, null or [] is "no multipart".
+func preflightHttpMultipart(ref string, task map[string]any) error {
+	raw, present := task["multipart"]
+	if !present || raw == nil {
+		return nil
+	}
+	parts, ok := raw.([]any)
+	if !ok {
+		return fmt.Errorf(
+			"node ref=%q: http task 'multipart' must be a list of parts "+
+				"[{field, document | text, fileName?, contentType?, allFiles?}], got %T", ref, raw)
+	}
+	if len(parts) == 0 {
+		return nil
+	}
+	method := "GET"
+	if m, _ := task["method"].(string); strings.TrimSpace(m) != "" {
+		method = strings.ToUpper(strings.TrimSpace(m))
+	}
+	switch method {
+	case "POST", "PUT", "PATCH":
+	default:
+		return fmt.Errorf(
+			"node ref=%q: http task 'multipart' is sent as the request body, which a %s request "+
+				"does not send. Use method POST, PUT or PATCH.", ref, method)
+	}
+	if b, _ := task["body"].(string); strings.TrimSpace(b) != "" {
+		return fmt.Errorf(
+			"node ref=%q: http task has both 'body' and 'multipart'. The multipart parts ARE the "+
+				"body: leave 'body' empty and put plain form fields in text parts "+
+				"({\"field\": \"...\", \"text\": \"{{inputs.x}}\"}).", ref)
+	}
+	documentKeys := map[string]bool{}
+	for _, d := range asSlice(task["documents"]) {
+		if dm, _ := d.(map[string]any); dm != nil {
+			if k, _ := dm["key"].(string); k != "" {
+				documentKeys[k] = true
+			}
+		}
+	}
+	for i, rp := range parts {
+		part, ok := rp.(map[string]any)
+		if !ok {
+			return fmt.Errorf("node ref=%q: http task multipart[%d] must be an object "+
+				"{field, document | text, ...}, got %T", ref, i, rp)
+		}
+		field, _ := part["field"].(string)
+		if strings.TrimSpace(field) == "" || strings.ContainsAny(field, "\"\r\n") {
+			return fmt.Errorf("node ref=%q: http task multipart[%d].field must be a non-empty form "+
+				"field name without quotes or line breaks (got %v)", ref, i, part["field"])
+		}
+		doc, _ := part["document"].(string)
+		hasDocument := strings.TrimSpace(doc) != ""
+		textRaw, textPresent := part["text"]
+		hasText := textPresent && textRaw != nil
+		if hasText {
+			if _, isString := textRaw.(string); !isString {
+				return fmt.Errorf("node ref=%q: http task multipart[%d] (%q): text must be a string "+
+					"template, got %T", ref, i, field, textRaw)
+			}
+		}
+		if hasDocument == hasText {
+			return fmt.Errorf("node ref=%q: http task multipart[%d] (%q) needs exactly one of "+
+				"'document' (a documents[].key; its file goes as a file part) or 'text' "+
+				"(a plain form field)", ref, i, field)
+		}
+		if hasText {
+			for _, k := range []string{"fileName", "contentType", "allFiles"} {
+				if v, ok := part[k]; ok && v != nil && v != "" && v != false {
+					return fmt.Errorf("node ref=%q: http task multipart[%d] (%q): %s only applies "+
+						"to a document part, not a text part", ref, i, field, k)
+				}
+			}
+			continue
+		}
+		if !documentKeys[doc] {
+			declared := sortedKeys(documentKeys)
+			return fmt.Errorf("node ref=%q: http task multipart[%d] (%q) sends document %q, which "+
+				"is not declared in the task's 'documents' (declared keys: %v). Add "+
+				"{\"key\": %q, \"documentId\" | \"borrowerId\"+\"documentKey\" | \"url\": ...} to 'documents'.",
+				ref, i, field, doc, declared, doc)
 		}
 	}
 	return nil

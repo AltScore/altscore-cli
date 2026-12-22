@@ -774,7 +774,36 @@ The runtime resolver accepts these leading namespaces — anything else fails wi
 
 **`entity.*` reads the database, not a task output.** The workflow passes the value through verbatim and the CONSUMING node resolves it when it runs (`StandardActivity.run` -> `EntityResolver`); a null with no mapping default drops the input. Roots: `borrower` / `deal` (the workflow's primary ones) or `<ref>:<handle>` — the contact behind ONE per-item handle of a `relationships` / `deal` node (`rel-<id>` and `relpick-<id>` resolve to that item's `contact_id`, `deal-<id>` and `dealpick-<id>` to its `borrower_id`). Groups: `identities.<key>`, `borrower_fields.<key>[.amount|.currency]`, `points_of_contact.<email|phone>` (the primary one per method), `addresses[.<field>]` (the first address; `street1`, `city`, `zip_code`, `lat`... or the whole dict when keyless), `metrics.<key>`, `step[.<field>]`, `attributes.<persona|label|external_id>` (built-in fields of the borrower record itself, not data models: `persona` is `individual` | `business`, the person type; any other field reads null), `deal_fields.<key>` (deal roots only) and `id` (the entity's own id, no read). A SENSITIVE identity is decrypted here with audit and stored redacted in the execution record; every task output, the customer read node's included, carries `__sensitive__` instead. Write the spec REF in the root: `apply` remaps `entity.<ref>:` to the server alias like `task_outputs.<ref>`. The whole mapping value must be the reference; it is not interpolated inside templates or `compute-variables` Python. Full contract: `altscore workflows-v2 schema-guide mappings` -> `entityReferences`.
 
-**`documents.<key>.base64` (also `.fileName`, `.mimeType`, `.extension`, `.sizeBytes`, `.files`) is not a resolver namespace but an `http`-task second pass:** it is only valid inside that task's `body` for a `<key>` declared in the task's `documents` list, the http activity fills it in late exactly like End's `{{self.pdf_url}}`, and `apply` passes it through untouched.
+**`documents.<key>.base64` (also `.fileName`, `.mimeType`, `.extension`, `.sizeBytes`, `.files`) is not a resolver namespace but an `http`-task second pass:** it is only valid inside that task's `body` (or a `multipart[].text` / `.fileName`, below) for a `<key>` declared in the task's `documents` list, the http activity fills it in late exactly like End's `{{self.pdf_url}}`, and `apply` passes it through untouched.
+
+#### Sending files from an `http` node (`documents` + `multipart`)
+
+`documents: [{key, documentId | borrowerId+documentKey | url, required=true}]` declares the files the http activity fetches INSIDE the call (20MB per file and per request; the bytes never enter the context or the task output). Then either embed them in a JSON/XML `body` as `{{documents.<key>.base64}}`, or send the request as `multipart/form-data` with `multipart` (the provider wants a file upload, not base64):
+
+```jsonc
+{"ref": "kyc-upload", "type": "http", "label": "Send KYC files",
+ "method": "POST", "url": "https://kyc.provider.example/v1/cases",
+ "token": "provider-token",                       // secretId, as usual
+ "timeout": 60,                                   // raise it when files travel
+ "documents": [
+   {"key": "cedula", "url": "{{inputs.cedula_photo_url}}"},           // an ask-file answer of a conversational flow
+   {"key": "certificado", "borrowerId": "{{inputs.borrower_id}}",
+    "documentKey": "certificado_votacion", "required": false}
+ ],
+ "multipart": [
+   {"field": "id_front", "document": "cedula", "fileName": "{{inputs.person_id}}.jpg", "contentType": "image/jpeg"},
+   {"field": "attachments", "document": "certificado", "allFiles": true},
+   {"field": "person_id", "text": "{{inputs.person_id}}"},
+   {"field": "score", "text": "{{task_outputs.scoring.score}}"}
+ ]}
+```
+
+- Each part has `field` (the form field name; no quotes or line breaks) and **exactly one** of `document` (a `documents[].key`; its newest file goes as a file part, `allFiles: true` sends every file of that document, each under the same field) or `text` (a plain form field, rendered like `body`: `{{inputs.x}}`, `{{task_outputs.<ref>.f}}`, `{{documents.<key>.fileName}}`). `fileName` (a template) / `contentType` / `allFiles` only go on document parts.
+- `multipart` non-empty ⇒ `body` must be empty and `method` POST/PUT/PATCH. Any `Content-Type` header you set is replaced by `multipart/form-data; boundary=...`. A missing `required: false` document drops its part.
+- The task output gets a content-free `multipart` summary (field, fileName, contentType, sizeBytes) next to the `documents` one.
+- `apply` rewrites spec refs in `text` / `fileName` (bare `{{<ref>.<f>}}` and `{{task_outputs.<ref>...}}`) and orders the node after them, exactly like `body`; preflight refuses a part with both/neither of `document`/`text`, an undeclared document, GET/DELETE, or `body` + `multipart` before any request.
+- `url` sources must be https on the attachment allowlist. An ask-file variable qualifies, but it is a 60-minute signed URL: prefer `documentId` / `borrowerId`+`documentKey` when the run may happen later (batch, retry).
+- Full contract: `altscore workflows-v2 schema-guide tasks http`.
 
 **System scope keys — the execution id is `workflow_execution_id`, NOT `execution_id`.** There is no `system.execution_id` key; referencing it resolves to `None` and the `{{...}}` token is left in place literally (so `"{{system.execution_id}}"` survives verbatim into `custom_output`). The keys that exist include `workflow_execution_id`, `tenant`, `executed_by`, `execution_batch_id`, `primary_borrower_id`, `primary_deal_id`, `workflow_start_time`, and the date/time built-ins `today`, `now`, `today_utc`, `now_utc` (HQ-2238: `today`/`now` in the organization timezone, the `_utc` pair in world time, both refreshed on every node). The live, authoritative list with each variable's type and description is `altscore workflows-v2 schema-guide systemVariables` — served from the backend registry, so it stays current even when this note does not.
 

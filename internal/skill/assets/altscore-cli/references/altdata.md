@@ -88,3 +88,54 @@ Traps:
 - A new source version needs its own profile; credentials are not copied across versions.
 - `check` exercises what is **stored**: save first, then check. A `404` from it means no profile exists for that `(version, name)`.
 - Sources with `credentialsScope: "endUser"` take the borrower's own credentials (`/v2/workflows/borrowers/<borrowerId>/sources/<sourceId>/credentials`), not tenant profiles.
+
+### Custom sources (`external-source-configs`)
+
+A tenant can wrap its own provider's HTTP API as a source: an external source config holds a `sourceId`, a `label`, a `status` (`active` | `inactive`) and a `settings` object the configurable HTTP gateway reads (auth, request, files, network, `input_schema`). Same thing as the Hub's Settings > External Sources page. `altscore external-source-configs create --help` prints every settings key.
+
+```bash
+altscore external-source-configs list
+altscore external-source-configs get <id>
+altscore external-source-configs create --body @source.json      # {sourceId, label, country?, status?, settings}
+altscore external-source-configs test-auth <id>                    # live auth check; a failure still answers 200: read "success"/"error"
+altscore external-source-configs test-request <id> --input-keys '{"taxId":"..."}'   # full request with sample inputs
+altscore external-source-configs network-options                   # modes + proxy countries
+altscore external-source-configs set-network <id> --country EC     # outbound proxy; never edit settings.network by hand
+```
+
+**`update` is a PUT and `settings` REPLACES the stored object whole.** Top-level fields you omit stay, but a partial `settings` wipes every key it leaves out (URL, auth...). Always read, merge, write:
+
+```bash
+altscore external-source-configs get <id> | jq '{settings: (.settings + {request_timeout: 45})}' \
+  | altscore external-source-configs update <id>
+```
+
+Secrets go in the tenant store (`altscore api POST /v1/stores/secrets`) and are referenced as `{{secret:<id>}}` or `*_secret_id`; never put a credential value in `settings`. Inputs are flat `{{inputName}}` placeholders (no `inputs.` prefix), filled from the source's input keys.
+
+#### Sending files from a custom source
+
+Optional settings, absent = the source behaves exactly as before. POST/PUT/PATCH only.
+
+| Key | Meaning |
+|---|---|
+| `request_documents` | `[{key, documentId \| borrowerId+documentKey \| url, required=true}]`, the same shape as the http node's `documents`; values take `{{inputName}}`. Fetched inside the call (20MB per file and per request), never stored or logged. `url` must be https on the attachment allowlist. |
+| `{{documents.<key>.base64}}` | In `request_body` / `request_body_template` (JSON or XML): the newest file of that document. Also `.fileName .mimeType .extension .sizeBytes .sha256`. A missing optional document fills null. |
+| `request_body_mode: "multipart"` | Sends `request_multipart` as `multipart/form-data`; `request_body` / `request_body_template` are then ignored. Without the mode, `request_multipart` is kept but not sent. |
+| `request_multipart` | Parts, each `field` plus exactly one of `document` (a `request_documents` key, sent as a file part; `fileName`, `contentType`, `allFiles` apply here) or `text` (`{{inputName}}`, `{{secret:<id>}}`, `{{documents.<key>.fileName}}`). |
+
+```bash
+# Upload a borrower document plus two form fields (merge into the stored settings, then test)
+altscore external-source-configs get <id> | jq '{settings: (.settings + {
+    request_method: "POST",
+    request_documents: [{key: "id_front", documentId: "{{document_id}}"}],
+    request_body_mode: "multipart",
+    request_multipart: [
+      {field: "image", document: "id_front", fileName: "{{person_id}}.jpg"},
+      {field: "person_id", text: "{{person_id}}"},
+      {field: "api_key", text: "{{secret:provider-key}}"}
+    ]
+  })}' | altscore external-source-configs update <id>
+altscore external-source-configs test-request <id> --input-keys '{"person_id":"<id-number>","document_id":"<document-id>"}'
+```
+
+Invalid file settings are refused with HTTP 400 `EXTERNAL_SOURCE_INVALID_FILE_SETTINGS` on create, update and test-request; the message names the key and the problem. Declare `document_id` / `person_id` in `input_schema` so the workflow node maps them.
