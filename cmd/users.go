@@ -57,9 +57,13 @@ repeat the flag for several. A user is given by id or email.
 
 Writes need a person's credentials (a personal API token, not a tenant
 integration key) with a user-manager role (maintainer, sysadmin, superadmin or
-data_entry_admin). You can only assign or remove roles at or below your own
-privilege, AltScore's internal roles (level below 100) are never assignable, and
-you cannot remove yourself or a user with a role above yours.`,
+data_entry_admin). Roles have a level: a LOWER number is MORE privileged. You can
+only assign or remove roles of lower privilege than your highest role (level
+strictly greater than yours): a System Admin (100) cannot give or take System
+Admin, a Maintainer (20) can. AltScore's internal roles (level below 100) are
+never assignable. You cannot remove yourself or a user with a role above yours.
+'altscore users roles' lists exactly what you can assign, and every refusal says
+which role was refused, your highest role, and who can do it instead.`,
 	}
 	group.AddCommand(
 		makeUsersListCmd(),
@@ -109,9 +113,10 @@ func makeUsersRolesCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "roles",
 		Short: "List the roles you can assign",
-		Long: `List the roles you can assign: level 100 or above and at or below your
-own privilege (a lower level is more privileged). --all prints the whole catalogue,
-to name roles a user already holds.`,
+		Long: `List the roles you can assign: level 100 or above and of lower privilege
+than your highest role (level strictly greater than yours; a lower level is more
+privileged). It is exactly what 'invite' and 'add-roles' accept from you. --all
+adds the roles the tenant's users already hold and your own, to name them.`,
 		Example: `  altscore users roles
   altscore users roles --all`,
 		Args: cobra.NoArgs,
