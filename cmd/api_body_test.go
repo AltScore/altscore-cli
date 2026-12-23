@@ -33,6 +33,9 @@ func withPipeStdin(t *testing.T, content string, closeWriter bool) {
 }
 
 func TestAPIRequestBodyBodylessMethodsNeverReadStdin(t *testing.T) {
+	old := apiStdinGrace
+	apiStdinGrace = 200 * time.Millisecond
+	t.Cleanup(func() { apiStdinGrace = old })
 	for _, method := range []string{"GET", "HEAD", "DELETE", "OPTIONS"} {
 		t.Run(method, func(t *testing.T) {
 			withPipeStdin(t, "", false)
@@ -98,5 +101,27 @@ func TestDealsHasDeleteCommand(t *testing.T) {
 	cmd, _, err := rootCmd.Find([]string{"deals", "delete"})
 	if err != nil || cmd.Name() != "delete" {
 		t.Fatalf("altscore deals delete not registered: %v", err)
+	}
+}
+
+func TestAPIRequestBodyDeleteStillReadsAPipedBody(t *testing.T) {
+	// backwards compatibility: `echo '{...}' | altscore api DELETE ...` keeps sending the body
+	withPipeStdin(t, `{"roleIds":["r"]}`, true)
+	body, err := apiRequestBody("DELETE", "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(body.(json.RawMessage)) != `{"roleIds":["r"]}` {
+		t.Fatalf("unexpected body %v", body)
+	}
+}
+
+func TestAPIRequestBodyDeleteEmptyOrInvalidStdinSendsNoBody(t *testing.T) {
+	for _, in := range []string{"", "not json"} {
+		withPipeStdin(t, in, true)
+		body, err := apiRequestBody("DELETE", "", false)
+		if err != nil || body != nil {
+			t.Fatalf("stdin %q: want nil body and no error, got %v, %v", in, body, err)
+		}
 	}
 }

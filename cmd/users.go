@@ -55,7 +55,8 @@ func makeUsersGroupCmd() *cobra.Command {
 Roles are given with --role, by name ("Risk Manager"), key (risk_manager) or id;
 repeat the flag for several. A user is given by id or email.
 
-Writes need a user-manager role (maintainer, sysadmin, superadmin or
+Writes need a person's credentials (a personal API token, not a tenant
+integration key) with a user-manager role (maintainer, sysadmin, superadmin or
 data_entry_admin). You can only assign or remove roles at or below your own
 privilege, AltScore's internal roles (level below 100) are never assignable, and
 you cannot remove yourself or a user with a role above yours.`,

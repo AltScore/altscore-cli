@@ -95,7 +95,9 @@ altscore users resend-invite ana@example.com
 altscore users remove ana@example.com
 ```
 
-Writes need a user-manager role (maintainer, sysadmin, superadmin, data_entry_admin).
+Writes need a person's credentials (personal API token; a tenant integration key gets 403
+`USER_MANAGEMENT_NEEDS_PERSONAL_TOKEN`) with a user-manager role (maintainer, sysadmin,
+superadmin, data_entry_admin). Users hidden from client admins are only reachable by maintainers.
 The server refuses (403) a role above your own privilege, any role below level 100,
 removing yourself, a user more privileged than you, and the shared workflows@ user.
 Inviting is outward-facing (it emails a real person): confirm the email and roles with
