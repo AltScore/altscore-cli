@@ -1,8 +1,12 @@
 package cmd
 
 import (
+	"encoding/json"
 	"fmt"
+	"io"
+	"os"
 	"strings"
+	"time"
 
 	"github.com/AltScore/altscore-cli/internal/output"
 	"github.com/spf13/cobra"
@@ -32,7 +36,12 @@ METHOD must be an HTTP method: GET, POST, PUT, PATCH, DELETE.
 The body can be supplied three ways, mirroring the resource subcommands:
   - inline: --body '{"key":"value"}'
   - from file: --body @path/to/body.json
-  - from stdin: omit --body and pipe JSON in (only when stdin isn't a tty)`,
+  - from stdin: --body - , or omit --body and pipe JSON in (only when stdin
+    isn't a tty)
+
+GET, HEAD and OPTIONS never read stdin unless you pass --body. DELETE reads
+piped stdin only if it starts arriving within a second, so neither hangs in a
+script or agent whose stdin stays open.`,
 	Example: `  # GET request
   altscore api GET /v1/borrowers?per-page=1
 
@@ -47,6 +56,9 @@ The body can be supplied three ways, mirroring the resource subcommands:
 
   # Use a different module
   altscore api GET /v1/content --module cms
+
+  # DELETE (no body, never waits on stdin)
+  altscore api DELETE /v1/deals/<id>
 
   # PATCH request
   altscore api PATCH /v1/borrowers/<id> --body '{"status": "active"}'`,
@@ -69,22 +81,9 @@ func runAPI(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	// Read body via the shared resource-command path: handles inline JSON,
-	// `@filename`, and stdin uniformly. GET/DELETE are body-less so we
-	// silence the "no JSON body provided" error for those methods.
-	var body any
-	if apiBody != "" || !apiStdinIsTerminal() {
-		raw, rerr := readBody(apiBody)
-		if rerr != nil {
-			if method == "GET" || method == "DELETE" || method == "HEAD" {
-				// Treat missing body as no-op for body-less methods.
-				body = nil
-			} else {
-				return rerr
-			}
-		} else {
-			body = raw
-		}
+	body, err := apiRequestBody(method, apiBody, apiStdinIsTerminal())
+	if err != nil {
+		return err
 	}
 
 	data, status, err := c.Do(method, apiModule, path, body)
@@ -98,6 +97,71 @@ func runAPI(cmd *cobra.Command, args []string) error {
 
 	fmt.Fprintf(cmd.ErrOrStderr(), "HTTP %d (empty body)\n", status)
 	return nil
+}
+
+// apiBodylessMethods are the methods that do not read stdin without --body.
+// Reading it hung any caller whose stdin is an open, never-written pipe
+// (scripts, agents) until it was killed. Their bodies are ignored by the API.
+var apiBodylessMethods = map[string]bool{"GET": true, "HEAD": true, "OPTIONS": true}
+
+// apiStdinGrace bounds how long a DELETE without --body waits for piped stdin.
+// DELETE can carry a body (`echo '{...}' | altscore api DELETE ...` worked
+// before), so it still reads a real pipe, but an open stdin that sends nothing
+// no longer blocks it forever.
+var apiStdinGrace = time.Second
+
+// apiRequestBody resolves the request body for `altscore api`. --body wins
+// (inline JSON, @file, or - for stdin). Without it, a terminal stdin means no
+// body; GET/HEAD/OPTIONS never read stdin; DELETE reads piped stdin if it
+// starts arriving within apiStdinGrace; any other method reads stdin as before.
+func apiRequestBody(method, bodyFlag string, stdinIsTerminal bool) (any, error) {
+	switch {
+	case bodyFlag == "-":
+		return readBodyOrEmpty("-", nil)
+	case bodyFlag != "":
+		return readBody(bodyFlag)
+	case apiBodylessMethods[method] || stdinIsTerminal:
+		return nil, nil
+	case method == "DELETE":
+		data, ok := readWithin(os.Stdin, apiStdinGrace)
+		if !ok {
+			return nil, nil
+		}
+		data = []byte(strings.TrimSpace(string(data)))
+		var raw json.RawMessage
+		if len(data) == 0 || json.Unmarshal(data, &raw) != nil {
+			// What DELETE always did with an empty or unreadable stdin: send no body.
+			return nil, nil
+		}
+		return raw, nil
+	}
+	return readBody("")
+}
+
+// readWithin reads r to EOF if its first bytes (or EOF) arrive within d.
+// ok=false means nothing came in time; the reader goroutine is then abandoned,
+// which is fine for a CLI process that exits after the request.
+func readWithin(r io.Reader, d time.Duration) ([]byte, bool) {
+	type chunk struct {
+		data []byte
+		err  error
+	}
+	first := make(chan chunk, 1)
+	go func() {
+		buf := make([]byte, 32*1024)
+		n, err := r.Read(buf)
+		first <- chunk{buf[:n], err}
+	}()
+	select {
+	case c := <-first:
+		if c.err != nil {
+			return c.data, true
+		}
+		rest, _ := io.ReadAll(r)
+		return append(c.data, rest...), true
+	case <-time.After(d):
+		return nil, false
+	}
 }
 
 // apiStdinIsTerminal reports whether stdin is a tty. When piping JSON in,

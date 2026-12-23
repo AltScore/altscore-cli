@@ -71,7 +71,42 @@ altscore deals create --body '{"label": "Credit Line Q1", "description": "Workin
 
 # Update
 altscore deals update <id> --body '{"status": "approved", "riskRating": "B+"}'
+
+# Delete (HTTP 204; needs borrowers.write)
+altscore deals delete <id>
 ```
+
+### Users (tenant members and roles)
+
+```bash
+# Users with their roles in this tenant and status (active | invited | disabled)
+altscore users list
+
+# Roles you can assign (level >= 100 and at or below your own); --all = whole catalogue
+altscore users roles
+
+# Invite with roles by name, key or id (repeat --role); Frontegg sends the email
+altscore users invite --email ana@example.com --role "Risk Manager" --role data_entry
+
+# Change roles, resend a pending invitation, remove (user = id or email)
+altscore users add-roles ana@example.com --role "Data Entry Admin"
+altscore users remove-roles ana@example.com --role data_entry
+altscore users resend-invite ana@example.com
+altscore users remove ana@example.com
+```
+
+Writes need a person's credentials (personal API token; a tenant integration key gets 403
+`USER_MANAGEMENT_NEEDS_PERSONAL_TOKEN`) with a user-manager role (maintainer, sysadmin,
+superadmin, data_entry_admin).
+Role levels: a lower number is more privileged. You can only assign or remove roles
+with a level STRICTLY greater than your highest role's (Frontegg strict role assignment):
+a System Admin (100) cannot give or take System Admin; a Maintainer (20) can. Roles below
+level 100 are AltScore-internal and never assignable. Every refusal (403
+`ROLE_ABOVE_CALLER_LEVEL`, `ROLE_NOT_ASSIGNABLE`, `USER_MANAGEMENT_FORBIDDEN`) names the
+refused role, your highest role and who can do it: relay that to the user verbatim. It all behaves like
+the Hub's Settings -> Users; hidden users and the shared workflows@ user are out of reach.
+Inviting is outward-facing (it emails a real person): confirm the email and roles with
+the user before running it.
 
 ### Executions (read-only)
 

@@ -61,7 +61,7 @@ func formatHTTPError(status int, body []byte) error {
 			if k == "errorSubCode" {
 				continue
 			}
-			extras = append(extras, fmt.Sprintf("%s=%v", k, v))
+			extras = append(extras, fmt.Sprintf("%s=%s", k, formatDetailValue(v)))
 		}
 		sort.Strings(extras)
 		if len(extras) > 0 {
@@ -384,4 +384,17 @@ func (c *Client) doRawOnce(method, module, path string, newBody func() (io.Reade
 	}
 
 	return respBody, resp.StatusCode, nil
+}
+
+// formatDetailValue renders one error detail. Scalars print as before; objects and
+// lists print as JSON, not Go's map[...] syntax, so a structured reason (the role
+// refused and the caller's own role, say) stays readable.
+func formatDetailValue(v any) string {
+	switch v.(type) {
+	case map[string]any, []any:
+		if b, err := json.Marshal(v); err == nil {
+			return string(b)
+		}
+	}
+	return fmt.Sprintf("%v", v)
 }
