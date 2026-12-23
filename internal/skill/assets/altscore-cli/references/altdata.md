@@ -118,10 +118,10 @@ Optional settings, absent = the source behaves exactly as before. POST/PUT/PATCH
 
 | Key | Meaning |
 |---|---|
-| `request_documents` | `[{key, documentId \| borrowerId+documentKey \| url, required=true}]`, the same shape as the http node's `documents`; values take `{{inputName}}`. Fetched inside the call (20MB per file and per request), never stored or logged. `url` must be https on the attachment allowlist. |
+| `request_documents` | `[{key, documentId \| borrowerId+documentKey \| url, filter?, required=true}]`, the same shape as the http node's `documents`; values take `{{inputName}}`. Fetched inside the call (20MB per file and per request), never stored or logged. `url` must be https on the attachment allowlist. |
 | `{{documents.<key>.base64}}` | In `request_body` / `request_body_template` (JSON or XML): the newest file of that document. Also `.fileName .mimeType .extension .sizeBytes .sha256`. A missing optional document fills null. |
 | `request_body_mode: "multipart"` | Sends `request_multipart` as `multipart/form-data`; `request_body` / `request_body_template` are then ignored. Without the mode, `request_multipart` is kept but not sent. |
-| `request_multipart` | Parts, each `field` plus exactly one of `document` (a `request_documents` key, sent as a file part; `fileName`, `contentType`, `allFiles` apply here) or `text` (`{{inputName}}`, `{{secret:<id>}}`, `{{documents.<key>.fileName}}`). |
+| `request_multipart` | Parts, each `field` plus exactly one of `document` (a `request_documents` key, sent as a file part; `fileName`, `contentType`, `allFiles` apply here) or `text` (`{{inputName}}`, `{{secret:<id>}}`, `{{documents.<key>.fileName}}`), or a structured part: `file` (its own source), `object`, `list` (one entry per element, `{{item.<path>}}`). Same shape, `filter` and limits as the http node: see "Sending files from an `http` node" in [workflows-v2.md](workflows-v2.md). |
 
 ```bash
 # Upload a borrower document plus two form fields (merge into the stored settings, then test)
@@ -140,10 +140,14 @@ altscore external-source-configs test-request <id> --input-keys '{"person_id":"<
 
 Invalid file settings are refused with HTTP 400 `EXTERNAL_SOURCE_INVALID_FILE_SETTINGS` on create, update and test-request; the message names the key and the problem. Declare `document_id` / `person_id` in `input_schema` so the workflow node maps them.
 
-**Test with local files.** `--test-file <document>=<path>` (repeatable; repeat a document for an `allFiles` part) uploads the file privately and sends it as `testDocuments`, replacing that declared document for this test only (nothing in the config changes); a document without it resolves as configured. Only declared keys and files of your own tenant are accepted (400 `HTTP_TEST_DOCUMENTS_INVALID`). The response then carries `sent`: method, content type, size, the documents (`source: testUpload`) and every multipart part, never a value:
+**Test with local files.** `--test-file <document>=<path>` (repeatable; repeat a document for an `allFiles` part) uploads the file privately and sends it as `testDocuments`, replacing that declared document for this test only (nothing in the config changes); a document without it resolves as configured. Only declared keys and files of your own tenant are accepted (400 `HTTP_TEST_DOCUMENTS_INVALID`). The response then carries `sent`: method, content type, size, the documents (`source: testUpload`) every multipart part, never a value, and `omitted` (list elements left out because their file was missing). A file written on the part itself (a `file` part, anything inside a list) has no document key: name it by the part's position with `--test-part-file <part path>=<path>`, and give a list its test elements (what `{{item...}}` reads) with `--test-list <part path>=<json array | @file.json>`. Paths follow the parts as written: `2` is the third part, `2.0` the first child of its object, `2[1].0` the first key of the second element of its list, `2[1].value` an element that is one plain value. Inside a test element files come only from `--test-part-file`, never from the real source. At most 50 part files and 10 elements per list; everything is checked before the first upload. They travel under the reserved `$multipart` key of `testDocuments`:
 
 ```bash
 # the config above, with a local image as id_front instead of the borrower document
 altscore external-source-configs test-request <id> --input-keys '{"person_id":"<id-number>"}' \
   --test-file id_front=./id-front.jpg
+# a list part (the third one) with two elements, each sending its own file
+altscore external-source-configs test-request <id> --input-keys '{}' \
+  --test-list '2=[{"tipo":"frente"},{"tipo":"reverso"}]' \
+  --test-part-file '2[0].0=./frente.jpg' --test-part-file '2[1].0=./reverso.jpg'
 ```

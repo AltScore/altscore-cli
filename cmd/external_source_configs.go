@@ -109,12 +109,16 @@ here: altscore api POST /v1/stores/secrets).
 
   Files (all optional; absent = the source behaves as before; POST/PUT/PATCH only):
     request_documents            list of {key, documentId | borrowerId+documentKey
-                                 | url, required (default true)}, like the http
+                                 | url, filter?, required (default true)}, like the http
                                  node's documents; values take {{variable}} from
                                  the inputs. url must be https on the attachment
                                  allowlist (our signed file URLs). Fetched inside
                                  the call only (20MB per file and per request);
-                                 never stored or logged
+                                 never stored or logged. filter {key, equals}
+                                 chooses which file of a stored document to use:
+                                 key is label | fileName | extension | mimeType |
+                                 metadata.<key>. No match = a missing file;
+                                 without filter, the newest
     {{documents.<key>.base64}}   in request_body / request_body_template (JSON or
                                  XML): the newest file of that document; also
                                  .fileName .mimeType .extension .sizeBytes .sha256.
@@ -122,7 +126,8 @@ here: altscore api POST /v1/stores/secrets).
     request_body_mode            "multipart" sends request_multipart as
                                  multipart/form-data; request_body and
                                  request_body_template are then ignored
-    request_multipart            list of parts, exactly one of document | text:
+    request_multipart            list of parts, each with field and exactly one of
+                                 document | text | file | object | list:
                                    {field, document, fileName?, contentType?, allFiles?}
                                      document = a request_documents key, sent as a
                                      file part (newest file; allFiles: true sends
@@ -131,6 +136,23 @@ here: altscore api POST /v1/stores/secrets).
                                    {field, text}
                                      a plain form field; {{variable}},
                                      {{secret:<id>}}, {{documents.<key>.fileName}}
+                                   {field, file: {url | documentId | base64
+                                    | borrowerId+documentKey, filter?, required?},
+                                    fileName?, contentType?}
+                                     a file with its own source, not declared in
+                                     request_documents
+                                   {field, object: {parts, nameFormat?}}
+                                     brackets a[k] (default) | dots a.k
+                                   {field, list: {items: "{{files}}"
+                                    | document: {documentId | borrowerId+documentKey},
+                                    each: [parts] | eachValue: {text | file},
+                                    nameFormat?, required?}}
+                                     one entry per element: brackets a[0][k]
+                                     (default) | dots a[0].k, and only with eachValue
+                                     emptyBrackets a[] | repeat a. {{item}} and
+                                     {{item.<path>}} read the element; over a
+                                     document, file: {currentFile: true} is its file
+                                 Limits: 100 elements per list, 500 parts, 5 levels.
                                  Ignored unless request_body_mode is "multipart".
     Invalid file settings answer 400 EXTERNAL_SOURCE_INVALID_FILE_SETTINGS on
     create, update and test-request.`
@@ -185,7 +207,19 @@ Request body fields (all optional):
       ]
     })}' | altscore external-source-configs update <id>
   altscore external-source-configs test-request <id> \
-    --input-keys '{"person_id":"0000000000","document_id":"<document-id>"}'`,
+    --input-keys '{"person_id":"0000000000","document_id":"<document-id>"}'
+
+  # A list of files received as input: files[0][file], files[0][description], files[1][file]...
+  altscore external-source-configs get <id> | jq '{settings: (.settings + {
+      request_method: "POST",
+      request_body_mode: "multipart",
+      request_multipart: [
+        {field: "files", list: {items: "{{files}}", each: [
+          {field: "file", file: {url: "{{item.url}}"}},
+          {field: "description", text: "{{item.label}}"}
+        ]}}
+      ]
+    })}' | altscore external-source-configs update <id>`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := loadClient()
@@ -254,7 +288,7 @@ the paths it offers, and expires_in_resolved is the lifetime the cache will use.
 // caller-supplied input keys, exercising the full request pipeline.
 func makeExternalSourceConfigTestRequestCmd() *cobra.Command {
 	var inputKeysFlag string
-	var testFiles []string
+	var testFiles testFileFlags
 
 	cmd := &cobra.Command{
 		Use:   "test-request <id>",
@@ -271,12 +305,26 @@ uploaded privately (the same upload as the Hub's "Archivos de prueba") and sent
 as testDocuments. Repeat it; repeat a document to give it several files (a part
 with allFiles sends them all). A document without --test-file resolves as
 configured. The response then carries "sent": method, content type, size and
-every multipart part (name, content type, size; never a value).`,
+every multipart part (name, content type, size; never a value), and "omitted"
+with the list elements left out because their file was missing.
+
+A file whose source is written on the part (a file part, or anything inside a
+list) has no document key: name it by the part's position with
+--test-part-file <part path>=<path>, and give a list its elements for the test
+with --test-list <part path>=<json array | @file.json> (what {{item...}} reads;
+inside a test element, files come only from --test-part-file). A path follows the
+parts as written: 2 is the third part, 2.0 the first child of its object, 2[1].0
+the first key of the second element of its list, 2[1].value an element that is
+one plain value. At most 50 part files and 10 elements per list.`,
 		Example: `  altscore external-source-configs test-request <id> --input-keys '{"taxId":"..."}'
   echo '{"taxId":"..."}' | altscore external-source-configs test-request <id>
   # test with local files instead of the configured documents
   altscore external-source-configs test-request <id> --input-keys '{"ruc":"..."}' \
-    --test-file cedula=./cedula.jpg --test-file certificado_ruc=./ruc.pdf`,
+    --test-file cedula=./cedula.jpg --test-file certificado_ruc=./ruc.pdf
+  # a list part (the third one) with two elements, each sending its own file
+  altscore external-source-configs test-request <id> --input-keys '{}' \
+    --test-list '2=[{"tipo":"frente"},{"tipo":"reverso"}]' \
+    --test-part-file '2[0].0=./frente.jpg' --test-part-file '2[1].0=./reverso.jpg'`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := loadClient()
@@ -292,7 +340,7 @@ every multipart part (name, content type, size; never a value).`,
 			}
 
 			payload := map[string]any{"inputKeys": inputKeys}
-			docs, err := uploadTestDocuments(c, testFiles, cmd.ErrOrStderr())
+			docs, err := testFiles.build(c, cmd.ErrOrStderr())
 			if err != nil {
 				return err
 			}
@@ -314,7 +362,7 @@ every multipart part (name, content type, size; never a value).`,
 	}
 
 	cmd.Flags().StringVar(&inputKeysFlag, "input-keys", "", "inputKeys JSON object (or pipe via stdin)")
-	cmd.Flags().StringArrayVar(&testFiles, "test-file", nil, "<document>=<path>: send a local file as that declared document in this test only (repeatable)")
+	bindTestFileFlags(cmd, &testFiles, "<document>=<path>: send a local file as that declared document in this test only (repeatable)")
 	return cmd
 }
 
