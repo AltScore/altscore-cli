@@ -71,6 +71,9 @@ altscore deals create --body '{"label": "Credit Line Q1", "description": "Workin
 
 # Update
 altscore deals update <id> --body '{"status": "approved", "riskRating": "B+"}'
+
+# Delete (HTTP 204; needs borrowers.write)
+altscore deals delete <id>
 ```
 
 ### Executions (read-only)

@@ -32,7 +32,11 @@ METHOD must be an HTTP method: GET, POST, PUT, PATCH, DELETE.
 The body can be supplied three ways, mirroring the resource subcommands:
   - inline: --body '{"key":"value"}'
   - from file: --body @path/to/body.json
-  - from stdin: omit --body and pipe JSON in (only when stdin isn't a tty)`,
+  - from stdin: --body - , or omit --body and pipe JSON in (only when stdin
+    isn't a tty)
+
+GET, HEAD, DELETE and OPTIONS never read stdin unless you pass --body, so
+they don't hang in a script or agent whose stdin stays open.`,
 	Example: `  # GET request
   altscore api GET /v1/borrowers?per-page=1
 
@@ -47,6 +51,9 @@ The body can be supplied three ways, mirroring the resource subcommands:
 
   # Use a different module
   altscore api GET /v1/content --module cms
+
+  # DELETE (no body, never waits on stdin)
+  altscore api DELETE /v1/deals/<id>
 
   # PATCH request
   altscore api PATCH /v1/borrowers/<id> --body '{"status": "active"}'`,
@@ -69,22 +76,9 @@ func runAPI(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	// Read body via the shared resource-command path: handles inline JSON,
-	// `@filename`, and stdin uniformly. GET/DELETE are body-less so we
-	// silence the "no JSON body provided" error for those methods.
-	var body any
-	if apiBody != "" || !apiStdinIsTerminal() {
-		raw, rerr := readBody(apiBody)
-		if rerr != nil {
-			if method == "GET" || method == "DELETE" || method == "HEAD" {
-				// Treat missing body as no-op for body-less methods.
-				body = nil
-			} else {
-				return rerr
-			}
-		} else {
-			body = raw
-		}
+	body, err := apiRequestBody(method, apiBody, apiStdinIsTerminal())
+	if err != nil {
+		return err
 	}
 
 	data, status, err := c.Do(method, apiModule, path, body)
@@ -98,6 +92,26 @@ func runAPI(cmd *cobra.Command, args []string) error {
 
 	fmt.Fprintf(cmd.ErrOrStderr(), "HTTP %d (empty body)\n", status)
 	return nil
+}
+
+// apiBodylessMethods are the methods whose body is only sent when --body is
+// passed. Reading stdin for them hung any caller whose stdin is an open,
+// never-closed pipe (scripts, agents) until it was killed.
+var apiBodylessMethods = map[string]bool{"GET": true, "HEAD": true, "DELETE": true, "OPTIONS": true}
+
+// apiRequestBody resolves the request body for `altscore api`. --body wins
+// (inline JSON, @file, or - for stdin). Without it, stdin is read only for
+// methods that carry a body and only when stdin is not a terminal.
+func apiRequestBody(method, bodyFlag string, stdinIsTerminal bool) (any, error) {
+	switch {
+	case bodyFlag == "-":
+		return readBodyOrEmpty("-", nil)
+	case bodyFlag != "":
+		return readBody(bodyFlag)
+	case apiBodylessMethods[method] || stdinIsTerminal:
+		return nil, nil
+	}
+	return readBody("")
 }
 
 // apiStdinIsTerminal reports whether stdin is a tty. When piping JSON in,

@@ -175,7 +175,7 @@ to attach a file.`,
 		Singular:    "deal",
 		BasePath:    "/v1/deals",
 		Module:      "borrower_central",
-		Actions:     []string{"list", "get", "create", "update"},
+		Actions:     []string{"list", "get", "create", "update", "delete"},
 		HasTestMode: true,
 		Description: `Manage deals (loan applications, credit lines, etc.).
 

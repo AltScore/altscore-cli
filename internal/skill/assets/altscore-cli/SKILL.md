@@ -54,7 +54,7 @@ altscore <resource> <action> --help        # body fields, response fields, filte
 
 Key patterns:
 
-- **Body input**: `--body '{...}'` or pipe from stdin: `echo '{}' | altscore borrowers create`. Use `--body @file.json` for large specs.
+- **Body input**: `--body '{...}'` or pipe from stdin: `echo '{}' | altscore borrowers create`. Use `--body @file.json` for large specs. `altscore api GET|HEAD|DELETE|OPTIONS` never reads stdin unless you pass `--body` (`--body -` reads it explicitly).
 - **Filters**: `--filter key=value` (repeatable). Run `<resource> list --help` for valid filter keys.
 - **Pagination**: `--per-page N --page N`
 - **Profiles**: `--profile <name>` switches context; `altscore profiles list` shows all.
