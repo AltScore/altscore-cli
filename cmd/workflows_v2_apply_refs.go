@@ -471,7 +471,7 @@ func rewriteRefsInTaskTemplates(task map[string]any, refMap map[string]string) e
 				if err != nil {
 					return err
 				}
-				task[field] = out
+				task[field] = prefixBareTaskRefs(out)
 			}
 		}
 		for _, field := range httpTemplateFields(task) {
@@ -487,7 +487,7 @@ func rewriteRefsInTaskTemplates(task map[string]any, refMap map[string]string) e
 				if err != nil {
 					return err
 				}
-				endCfg["outputJson"] = out
+				endCfg["outputJson"] = prefixBareTaskRefs(out)
 			}
 			// taskAlias is looked up directly against the workflow's task list, so a spec-local
 			// ref that survives here renders an empty PDF section.

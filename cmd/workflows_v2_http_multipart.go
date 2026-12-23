@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 )
 
@@ -129,19 +130,32 @@ func (f httpTemplateField) rewriteRefs(refMap map[string]string, localMappings m
 			firstErr = fmt.Errorf("%s: %w", f.path, err)
 			return match
 		}
-		return templatePlaceholderRegex.ReplaceAllStringFunc(out, func(reference string) string {
-			inner := strings.TrimSpace(strings.Trim(reference, "{}"))
-			if !strings.Contains(inner, ".") || reservedMappingScopes[templateHead(inner)] {
-				return reference
-			}
-			return "{{task_outputs." + inner + "}}"
-		})
+		return prefixBareTaskRefs(out)
 	})
 	if firstErr != nil {
 		return firstErr
 	}
 	f.holder[f.key] = rewritten
 	return nil
+}
+
+// prefixBareTaskRefs spells every bare {{<alias>.<path>}} of an already rewritten template as
+// {{task_outputs.<alias>.<path>}}. The server's apply substitutes only the prefixed form, so a
+// bare one would reach the runtime still naming the spec-local ref and resolve to nothing. By
+// now every surviving head is a spec ref, a server alias or a reserved scope (rewriteRefsInTemplate
+// refuses anything else), and the runtime reads both spellings of an alias the same way.
+// Only the exact shape the runtime expands (BC variable_resolver.BARE_ALIAS_PATTERN) is
+// touched; any other placeholder is left as written.
+var bareTaskRefRegex = regexp.MustCompile(`^[\w-]+\.[\w-]+(?:\.[\w-]+|\[\d+\]|\[\*\])*$`)
+
+func prefixBareTaskRefs(s string) string {
+	return templatePlaceholderRegex.ReplaceAllStringFunc(s, func(reference string) string {
+		inner := strings.TrimSpace(strings.Trim(reference, "{}"))
+		if !bareTaskRefRegex.MatchString(inner) || reservedMappingScopes[templateHead(inner)] {
+			return reference
+		}
+		return "{{task_outputs." + inner + "}}"
+	})
 }
 
 // preflightHttpDocuments checks the file filter of documents[]; the rest of a document is

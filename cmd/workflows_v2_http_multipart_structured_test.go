@@ -219,3 +219,48 @@ func TestValidateNoResidualSpecRefs_StructuredLiteralsMatchingARef(t *testing.T)
 		t.Fatal("a nested text equal to a spec ref must still be reported as residual")
 	}
 }
+
+// The server's apply re-points only the prefixed task_outputs.<ref> form, so a bare
+// {{ref.field}} in url/body/headers or the end node's outputJson used to reach the runtime
+// still naming the spec-local ref and resolve to nothing.
+func TestRewriteRefsInTaskTemplates_BareRefsBecomePrefixedOutsideMultipart(t *testing.T) {
+	refMap := map[string]string{"primero": "primero", "score": "score"}
+	http := map[string]any{
+		"type":    "http",
+		"url":     "https://api.test/{{primero.id}}?q={{inputs.q}}",
+		"body":    `{"a": "{{primero.status_code}}", "b": {{task_outputs.score.total}}, "c": "{{documents.k.base64}}", "d": "{{token}}", "e": "{{self.x}}"}`,
+		"headers": `{"X-Id": "{{primero.id}}"}`,
+	}
+	if err := rewriteRefsInTaskTemplates(http, refMap); err != nil {
+		t.Fatal(err)
+	}
+	for field, want := range map[string]string{
+		"url":     "https://api.test/{{task_outputs.primero.id}}?q={{inputs.q}}",
+		"body":    `{"a": "{{task_outputs.primero.status_code}}", "b": {{task_outputs.score.total}}, "c": "{{documents.k.base64}}", "d": "{{token}}", "e": "{{self.x}}"}`,
+		"headers": `{"X-Id": "{{task_outputs.primero.id}}"}`,
+	} {
+		if http[field] != want {
+			t.Errorf("%s:\n got  %s\n want %s", field, http[field], want)
+		}
+	}
+
+	end := map[string]any{"type": "end", "endConfig": map[string]any{
+		"outputJson": `{"s": "{{score.band}}", "pdf": "{{self.pdf_url}}", "x": "{{task_outputs.primero.id}}"}`,
+	}}
+	if err := rewriteRefsInTaskTemplates(end, refMap); err != nil {
+		t.Fatal(err)
+	}
+	want := `{"s": "{{task_outputs.score.band}}", "pdf": "{{self.pdf_url}}", "x": "{{task_outputs.primero.id}}"}`
+	if got := end["endConfig"].(map[string]any)["outputJson"]; got != want {
+		t.Errorf("outputJson:\n got  %s\n want %s", got, want)
+	}
+}
+
+// A server alias (an exported workflow re-applied) gets the same, equivalent spelling.
+func TestPrefixBareTaskRefs_ServerAliasAndReservedScopes(t *testing.T) {
+	in := "{{score-a1b2c3.total}} {{score-a1b2c3.items[0].a}} {{ a.b | upper }} {{inputs.x}} {{custom.y}} {{system.z}} {{entity.e:h}} {{task_outputs_by_type.http.x}} {{token}}"
+	want := "{{task_outputs.score-a1b2c3.total}} {{task_outputs.score-a1b2c3.items[0].a}} {{ a.b | upper }} {{inputs.x}} {{custom.y}} {{system.z}} {{entity.e:h}} {{task_outputs_by_type.http.x}} {{token}}"
+	if got := prefixBareTaskRefs(in); got != want {
+		t.Errorf("\n got  %s\n want %s", got, want)
+	}
+}
