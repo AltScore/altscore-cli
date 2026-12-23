@@ -59,6 +59,15 @@ altscore api GET /v1/borrowers/<id>/summary
 
 All commands output JSON to stdout. Use `--help` on any command to see fields, filters, and examples.
 
+
+## Tenant users
+
+`altscore users` is the CLI twin of the Hub's Settings -> Users: `list` (roles + status),
+`roles`, `invite --email X --role "Risk Manager"`, `add-roles`, `remove-roles`,
+`resend-invite` and `remove`. Roles go by name, key or id; users by id or email. The rules
+(user managers only, no role above your own, no internal roles) are enforced by Borrower
+Central.
+
 ## Reporting a problem
 
 `altscore feedback` files a bug, suggestion or docs problem as a ticket in HQ's triage queue, the way the Hub's bug widget does. It is meant for agents as much as people: it records the reporter, tenant, environment, CLI version and the agent that filed it, scrubs tokens and secrets, and refuses the same report twice in 7 days. It needs AltScore staff credentials.
