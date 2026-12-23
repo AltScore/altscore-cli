@@ -26,6 +26,7 @@ altscore-cli/
 │   ├── workflows_v2_apply_assemble.go     # composeWorkflowBody, applyAutoEndDefaults, htmlSections
 │   ├── workflows_v2_apply_refs.go         # ref rewriters, the residual-ref safety net, topologicalTaskOrder
 │   ├── workflows_v2_apply_preflight_tasks.go # preflightTasks + the offline lints it runs
+│   ├── workflows_v2_http_multipart.go     # http `multipart` tree + `documents`: template fields, ref rewrite, {{item}} scope, offline mirror of BC's rules
 │   ├── workflows_v2_apply_vocab.go        # compiled-in vocabularies + live fallback (task types, categories, rel kinds, inputSchema types)
 │   ├── workflows_v2_apply_rescope.go      # reconcileEntityScopes
 │   ├── workflows_v2_apply_util.go         # camelToSnake, humanizeKey, isServerAlias, sortedKeys, ...

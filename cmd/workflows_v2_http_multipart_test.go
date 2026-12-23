@@ -53,9 +53,9 @@ func TestRewriteRefsInTaskTemplates_MultipartTextAndFileName(t *testing.T) {
 	}
 	parts := task["multipart"].([]any)
 	want := []map[string]string{
-		{"fileName": "{{scoring-engine-score-30402a.case_id}}-{{documents.cedula.fileName}}"},
+		{"fileName": "{{task_outputs.scoring-engine-score-30402a.case_id}}-{{documents.cedula.fileName}}"},
 		{"text": "{{task_outputs.scoring-engine-score-30402a.score}}"},
-		{"text": "{{scoring-engine-score-30402a.band}}"},
+		{"text": "{{task_outputs.scoring-engine-score-30402a.band}}"},
 		{"text": "{{inputs.person_id}}"},
 	}
 	for i, w := range want {

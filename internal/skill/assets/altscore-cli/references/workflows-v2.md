@@ -798,11 +798,28 @@ The runtime resolver accepts these leading namespaces — anything else fails wi
  ]}
 ```
 
-- Each part has `field` (the form field name; no quotes or line breaks) and **exactly one** of `document` (a `documents[].key`; its newest file goes as a file part, `allFiles: true` sends every file of that document, each under the same field) or `text` (a plain form field, rendered like `body`: `{{inputs.x}}`, `{{task_outputs.<ref>.f}}`, `{{documents.<key>.fileName}}`). `fileName` (a template) / `contentType` / `allFiles` only go on document parts.
+- Each part has `field` (the form field name; no quotes or line breaks) and **exactly one** of `document`, `text`, `file`, `object` or `list` (the last three below): `document` (a `documents[].key`; its newest file goes as a file part, `allFiles: true` sends every file of that document, each under the same field) or `text` (a plain form field, rendered like `body`: `{{inputs.x}}`, `{{task_outputs.<ref>.f}}`, `{{documents.<key>.fileName}}`). `fileName` (a template) / `contentType` go on document and `file` parts, `allFiles` only on document parts.
 - `multipart` non-empty ⇒ `body` must be empty and `method` POST/PUT/PATCH. Any `Content-Type` header you set is replaced by `multipart/form-data; boundary=...`. A missing `required: false` document drops its part.
 - The task output gets a content-free `multipart` summary (field, fileName, contentType, sizeBytes) next to the `documents` one.
-- `apply` rewrites spec refs in `text` / `fileName` (bare `{{<ref>.<f>}}` and `{{task_outputs.<ref>...}}`) and orders the node after them, exactly like `body`; preflight refuses a part with both/neither of `document`/`text`, an undeclared document, GET/DELETE, or `body` + `multipart` before any request.
-- Test one http node with local files: `altscore workflows-v2 execute <workflowId> --test-task-id <task id> --test-file <document>=<path>` (repeatable; the task id from `tasks-v2 get <alias>`). The files replace those declared documents in that single-node test only (header `X-Test-Documents`; BC refuses it without `--test-task-id`). For a full run, declare the input `{"type":"string","format":"document-url"}` instead: the Hub's run form then offers an upload.
+- `apply` rewrites spec refs in every template of `multipart` (at any depth) and `documents[]` (bare `{{<ref>.<f>}}` and `{{task_outputs.<ref>...}}`) and orders the node after them, exactly like `body`; preflight refuses a part with none or several values, an undeclared document, GET/DELETE, or `body` + `multipart` before any request.
+- **Structured parts**, with the names you choose:
+  - `file: {url | documentId | borrowerId+documentKey | base64, filter?, required=true}`: a file whose source is written on the part, not declared in `documents`.
+  - `object: {parts: [...], nameFormat}`: `brackets` (`a[k]`, default) or `dots` (`a.k`).
+  - `list: {items: "{{inputs.files}}" | document: {documentId | borrowerId+documentKey}, each: [parts] | eachValue: {text | file}, nameFormat, required=true}`: one entry per element. `brackets` (`a[0][k]`, default) or `dots` (`a[0].k`); with `eachValue` also `emptyBrackets` (`a[]`) or `repeat` (`a`).
+  - Inside `each` / `eachValue`, `{{item}}` / `{{item.<path>}}` read the current element, even if a node's ref is `item`; everywhere else, `list.items` included, `{{item.x}}` is a node. Over a `document`, the element is `{id, label, fileName, extension, mimeType, createdAt, metadata}` and its bytes are `file: {currentFile: true}`.
+  - An element whose files are all missing (`file.required: false`) is left out before numbering and listed in the output's `multipartOmitted`. Limits: 100 elements per list, 500 parts, 5 levels, 20MB in total.
+- `filter: {key, equals}` on a stored document (`documents[]` or `file`) chooses which of ITS files to use: `key` is `label`, `fileName`, `extension`, `mimeType` or `metadata.<key>`; `equals` is the exact text, template allowed. No match is a missing file, never another one; without it, the newest.
+- `list.items` takes an array the run already has. `{{documents.<key>.files}}` passes validation but fails at run time: to send every file of a document use `list.document`.
+
+```jsonc
+// files[0][file], files[0][description], files[1][file]...
+{"field": "files", "list": {"items": "{{inputs.files}}", "each": [
+  {"field": "file", "file": {"url": "{{item.url}}"}},
+  {"field": "description", "text": "{{item.label}}"}
+]}}
+```
+
+- Test one http node with local files: `altscore workflows-v2 execute <workflowId> --test-task-id <task id> --test-file <document>=<path>` (repeatable; the task id from `tasks-v2 get <alias>`). The files replace those declared `documents` in that single-node test only, never a `file` part nor anything inside a list (header `X-Test-Documents`; BC refuses it without `--test-task-id`). For a full run, declare the input `{"type":"string","format":"document-url"}` instead: the Hub's run form then offers an upload.
 - `url` sources must be https on the attachment allowlist. An ask-file variable qualifies, but it is a 60-minute signed URL: prefer `documentId` / `borrowerId`+`documentKey` when the run may happen later (batch, retry).
 - Full contract: `altscore workflows-v2 schema-guide tasks http`.
 

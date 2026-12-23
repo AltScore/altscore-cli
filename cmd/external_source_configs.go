@@ -109,12 +109,16 @@ here: altscore api POST /v1/stores/secrets).
 
   Files (all optional; absent = the source behaves as before; POST/PUT/PATCH only):
     request_documents            list of {key, documentId | borrowerId+documentKey
-                                 | url, required (default true)}, like the http
+                                 | url, filter?, required (default true)}, like the http
                                  node's documents; values take {{variable}} from
                                  the inputs. url must be https on the attachment
                                  allowlist (our signed file URLs). Fetched inside
                                  the call only (20MB per file and per request);
-                                 never stored or logged
+                                 never stored or logged. filter {key, equals}
+                                 chooses which file of a stored document to use:
+                                 key is label | fileName | extension | mimeType |
+                                 metadata.<key>. No match = a missing file;
+                                 without filter, the newest
     {{documents.<key>.base64}}   in request_body / request_body_template (JSON or
                                  XML): the newest file of that document; also
                                  .fileName .mimeType .extension .sizeBytes .sha256.
@@ -122,7 +126,8 @@ here: altscore api POST /v1/stores/secrets).
     request_body_mode            "multipart" sends request_multipart as
                                  multipart/form-data; request_body and
                                  request_body_template are then ignored
-    request_multipart            list of parts, exactly one of document | text:
+    request_multipart            list of parts, each with field and exactly one of
+                                 document | text | file | object | list:
                                    {field, document, fileName?, contentType?, allFiles?}
                                      document = a request_documents key, sent as a
                                      file part (newest file; allFiles: true sends
@@ -131,6 +136,23 @@ here: altscore api POST /v1/stores/secrets).
                                    {field, text}
                                      a plain form field; {{variable}},
                                      {{secret:<id>}}, {{documents.<key>.fileName}}
+                                   {field, file: {url | documentId | base64
+                                    | borrowerId+documentKey, filter?, required?},
+                                    fileName?, contentType?}
+                                     a file with its own source, not declared in
+                                     request_documents
+                                   {field, object: {parts, nameFormat?}}
+                                     brackets a[k] (default) | dots a.k
+                                   {field, list: {items: "{{files}}"
+                                    | document: {documentId | borrowerId+documentKey},
+                                    each: [parts] | eachValue: {text | file},
+                                    nameFormat?, required?}}
+                                     one entry per element: brackets a[0][k]
+                                     (default) | dots a[0].k, and only with eachValue
+                                     emptyBrackets a[] | repeat a. {{item}} and
+                                     {{item.<path>}} read the element; over a
+                                     document, file: {currentFile: true} is its file
+                                 Limits: 100 elements per list, 500 parts, 5 levels.
                                  Ignored unless request_body_mode is "multipart".
     Invalid file settings answer 400 EXTERNAL_SOURCE_INVALID_FILE_SETTINGS on
     create, update and test-request.`
@@ -185,7 +207,19 @@ Request body fields (all optional):
       ]
     })}' | altscore external-source-configs update <id>
   altscore external-source-configs test-request <id> \
-    --input-keys '{"person_id":"0000000000","document_id":"<document-id>"}'`,
+    --input-keys '{"person_id":"0000000000","document_id":"<document-id>"}'
+
+  # A list of files received as input: files[0][file], files[0][description], files[1][file]...
+  altscore external-source-configs get <id> | jq '{settings: (.settings + {
+      request_method: "POST",
+      request_body_mode: "multipart",
+      request_multipart: [
+        {field: "files", list: {items: "{{files}}", each: [
+          {field: "file", file: {url: "{{item.url}}"}},
+          {field: "description", text: "{{item.label}}"}
+        ]}}
+      ]
+    })}' | altscore external-source-configs update <id>`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := loadClient()
@@ -271,7 +305,12 @@ uploaded privately (the same upload as the Hub's "Archivos de prueba") and sent
 as testDocuments. Repeat it; repeat a document to give it several files (a part
 with allFiles sends them all). A document without --test-file resolves as
 configured. The response then carries "sent": method, content type, size and
-every multipart part (name, content type, size; never a value).`,
+every multipart part (name, content type, size; never a value), and "omitted"
+with the list elements left out because their file was missing.
+
+--test-file does not reach a file whose source is written on the part (file, or
+anything inside a list): test those by passing document ids or allowed URLs in
+the input keys.`,
 		Example: `  altscore external-source-configs test-request <id> --input-keys '{"taxId":"..."}'
   echo '{"taxId":"..."}' | altscore external-source-configs test-request <id>
   # test with local files instead of the configured documents
