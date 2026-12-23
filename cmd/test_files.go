@@ -79,17 +79,16 @@ func checkTestFiles(specs []string) ([]string, map[string][]string, error) {
 	return order, byKey, nil
 }
 
-// checkSingleNodeTestFiles is checkTestFiles plus the rule BC enforces on the header:
-// test files only go with --test-task-id.
-func checkSingleNodeTestFiles(specs []string, testTaskID string) error {
-	if len(specs) == 0 {
+// checkSingleNodeTestFiles is every test flag's check plus the rule BC enforces on the
+// header: test files only go with --test-task-id.
+func checkSingleNodeTestFiles(flags testFileFlags, testTaskID string) error {
+	if flags.empty() {
 		return nil
 	}
 	if strings.TrimSpace(testTaskID) == "" {
-		return fmt.Errorf("--test-file only applies to a single-node test: pass --test-task-id <task id> too (tasks-v2 get <alias> shows it)")
+		return fmt.Errorf("--test-file, --test-part-file and --test-list only apply to a single-node test: pass --test-task-id <task id> too (tasks-v2 get <alias> shows it)")
 	}
-	_, _, err := checkTestFiles(specs)
-	return err
+	return flags.check()
 }
 
 // uploadTestDocuments uploads every --test-file and returns the testDocuments object,
@@ -119,14 +118,14 @@ func uploadTestDocuments(c *client.Client, specs []string, stderr io.Writer) (ma
 
 // testDocumentsHeader is the X-Test-Documents value for a single-node test. BC refuses
 // the header without X-Test-Task-Id, so the CLI says it before uploading anything.
-func testDocumentsHeader(c *client.Client, specs []string, testTaskID string, stderr io.Writer) (string, error) {
-	if len(specs) == 0 {
+func testDocumentsHeader(c *client.Client, flags testFileFlags, testTaskID string, stderr io.Writer) (string, error) {
+	if flags.empty() {
 		return "", nil
 	}
-	if err := checkSingleNodeTestFiles(specs, testTaskID); err != nil {
+	if err := checkSingleNodeTestFiles(flags, testTaskID); err != nil {
 		return "", err
 	}
-	docs, err := uploadTestDocuments(c, specs, stderr)
+	docs, err := flags.build(c, stderr)
 	if err != nil {
 		return "", err
 	}

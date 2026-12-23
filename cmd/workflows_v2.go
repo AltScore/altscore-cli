@@ -1285,7 +1285,7 @@ type wfv2ExecHeaders struct {
 	testTimeoutSeconds int
 	storeLogs          string
 	executionMode      string
-	testFiles          []string
+	testFiles          testFileFlags
 	// X-Test-Documents, filled by resolveTestFiles once the files are uploaded.
 	testDocuments string
 }
@@ -1324,7 +1324,7 @@ func bindExecHeaderFlags(cmd *cobra.Command, h *wfv2ExecHeaders) {
 	cmd.Flags().BoolVar(&h.test, "test", false, "mark the execution as test: non-billable and hidden from metrics/default lists (injects the 'test' tag). Side effects still run -- not a dry run.")
 	cmd.Flags().StringVar(&h.testTaskID, "test-task-id", "", "X-Test-Task-Id -- test a SINGLE task/node in isolation (distinct from --test, which marks the whole run)")
 	cmd.Flags().IntVar(&h.testTimeoutSeconds, "test-timeout-seconds", 0, "X-Test-Timeout-Seconds (single-task test harness)")
-	cmd.Flags().StringArrayVar(&h.testFiles, "test-file", nil, "<document>=<path>: with --test-task-id on an http node, send a local file as that declared document (X-Test-Documents; repeatable)")
+	bindTestFileFlags(cmd, &h.testFiles, "<document>=<path>: with --test-task-id on an http node, send a local file as that declared document (X-Test-Documents; repeatable)")
 	cmd.Flags().StringVar(&h.storeLogs, "store-logs", "", `X-Store-Logs ("true"/"false")`)
 	cmd.Flags().StringVar(&h.executionMode, "execution-mode", "", `X-Execution-Mode ("sync"/"async")`)
 }
@@ -1710,7 +1710,7 @@ from 'altscore executions get-output <executionId>'.`,
 			if err != nil {
 				return err
 			}
-			body, err := readBodyOrEmpty(bodyFlag, append(append([]string{}, inputFiles...), headers.testFiles...))
+			body, err := readBodyOrEmpty(bodyFlag, append(append([]string{}, inputFiles...), headers.testFiles.localPaths()...))
 			if err != nil {
 				return err
 			}
@@ -1813,7 +1813,7 @@ from 'altscore executions get-output <executionId>'.`,
 			if err != nil {
 				return err
 			}
-			body, err := readBodyOrEmpty(bodyFlag, append(append([]string{}, inputFiles...), headers.testFiles...))
+			body, err := readBodyOrEmpty(bodyFlag, append(append([]string{}, inputFiles...), headers.testFiles.localPaths()...))
 			if err != nil {
 				return err
 			}

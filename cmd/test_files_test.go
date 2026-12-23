@@ -101,14 +101,14 @@ func TestTestDocumentsHeaderNeedsATestTaskID(t *testing.T) {
 	var calls int32
 	srv := fakeUploadServer(t, &calls)
 	defer srv.Close()
-	_, err := testDocumentsHeader(newTestClient(t, srv.URL), []string{"cedula=./a.jpg"}, "", &bytes.Buffer{})
+	_, err := testDocumentsHeader(newTestClient(t, srv.URL), testFileFlags{files: []string{"cedula=./a.jpg"}}, "", &bytes.Buffer{})
 	if err == nil || !strings.Contains(err.Error(), "--test-task-id") {
 		t.Fatalf("expected the --test-task-id hint, got %v", err)
 	}
 	if calls != 0 {
 		t.Fatal("nothing should be uploaded without --test-task-id")
 	}
-	if got, err := testDocumentsHeader(nil, nil, "", &bytes.Buffer{}); got != "" || err != nil {
+	if got, err := testDocumentsHeader(nil, testFileFlags{}, "", &bytes.Buffer{}); got != "" || err != nil {
 		t.Fatalf("no --test-file is a no-op, got %q %v", got, err)
 	}
 }
@@ -128,16 +128,16 @@ func TestCheckSingleNodeTestFilesRunsBeforeAnyUpload(t *testing.T) {
 	dir := t.TempDir()
 	ok := filepath.Join(dir, "cedula.jpg")
 	os.WriteFile(ok, []byte("jpg"), 0o600)
-	if err := checkSingleNodeTestFiles(nil, ""); err != nil {
+	if err := checkSingleNodeTestFiles(testFileFlags{}, ""); err != nil {
 		t.Fatalf("no --test-file is a no-op, got %v", err)
 	}
-	if err := checkSingleNodeTestFiles([]string{"cedula=" + ok}, ""); err == nil {
+	if err := checkSingleNodeTestFiles(testFileFlags{files: []string{"cedula=" + ok}}, ""); err == nil {
 		t.Fatal("test files without --test-task-id must be refused")
 	}
-	if err := checkSingleNodeTestFiles([]string{"cedula=" + filepath.Join(dir, "nope.pdf")}, "task-1"); err == nil {
+	if err := checkSingleNodeTestFiles(testFileFlags{files: []string{"cedula=" + filepath.Join(dir, "nope.pdf")}}, "task-1"); err == nil {
 		t.Fatal("a missing path must be refused before uploading")
 	}
-	if err := checkSingleNodeTestFiles([]string{"cedula=" + ok}, "task-1"); err != nil {
+	if err := checkSingleNodeTestFiles(testFileFlags{files: []string{"cedula=" + ok}}, "task-1"); err != nil {
 		t.Fatalf("a readable file passes, got %v", err)
 	}
 }

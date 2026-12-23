@@ -819,7 +819,7 @@ The runtime resolver accepts these leading namespaces — anything else fails wi
 ]}}
 ```
 
-- Test one http node with local files: `altscore workflows-v2 execute <workflowId> --test-task-id <task id> --test-file <document>=<path>` (repeatable; the task id from `tasks-v2 get <alias>`). The files replace those declared `documents` in that single-node test only, never a `file` part nor anything inside a list (header `X-Test-Documents`; BC refuses it without `--test-task-id`). For a full run, declare the input `{"type":"string","format":"document-url"}` instead: the Hub's run form then offers an upload.
+- Test one http node with local files: `altscore workflows-v2 execute <workflowId> --test-task-id <task id> --test-file <document>=<path>` (repeatable; the task id from `tasks-v2 get <alias>`). The files replace those declared `documents` in that single-node test only (header `X-Test-Documents`; BC refuses it without `--test-task-id`). For a file written on a part (a `file` part, anything inside a list) use `--test-part-file <part path>=<path>`, and give a list its test elements with `--test-list <part path>=<json array | @file.json>`; part paths and limits as in `altdata.md` ("Test with local files"). For a full run, declare the input `{"type":"string","format":"document-url"}` instead: the Hub's run form then offers an upload.
 - `url` sources must be https on the attachment allowlist. An ask-file variable qualifies, but it is a 60-minute signed URL: prefer `documentId` / `borrowerId`+`documentKey` when the run may happen later (batch, retry).
 - Full contract: `altscore workflows-v2 schema-guide tasks http`.
 

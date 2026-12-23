@@ -288,7 +288,7 @@ the paths it offers, and expires_in_resolved is the lifetime the cache will use.
 // caller-supplied input keys, exercising the full request pipeline.
 func makeExternalSourceConfigTestRequestCmd() *cobra.Command {
 	var inputKeysFlag string
-	var testFiles []string
+	var testFiles testFileFlags
 
 	cmd := &cobra.Command{
 		Use:   "test-request <id>",
@@ -308,14 +308,23 @@ configured. The response then carries "sent": method, content type, size and
 every multipart part (name, content type, size; never a value), and "omitted"
 with the list elements left out because their file was missing.
 
---test-file does not reach a file whose source is written on the part (file, or
-anything inside a list): test those by passing document ids or allowed URLs in
-the input keys.`,
+A file whose source is written on the part (a file part, or anything inside a
+list) has no document key: name it by the part's position with
+--test-part-file <part path>=<path>, and give a list its elements for the test
+with --test-list <part path>=<json array | @file.json> (what {{item...}} reads;
+inside a test element, files come only from --test-part-file). A path follows the
+parts as written: 2 is the third part, 2.0 the first child of its object, 2[1].0
+the first key of the second element of its list, 2[1].value an element that is
+one plain value. At most 50 part files and 10 elements per list.`,
 		Example: `  altscore external-source-configs test-request <id> --input-keys '{"taxId":"..."}'
   echo '{"taxId":"..."}' | altscore external-source-configs test-request <id>
   # test with local files instead of the configured documents
   altscore external-source-configs test-request <id> --input-keys '{"ruc":"..."}' \
-    --test-file cedula=./cedula.jpg --test-file certificado_ruc=./ruc.pdf`,
+    --test-file cedula=./cedula.jpg --test-file certificado_ruc=./ruc.pdf
+  # a list part (the third one) with two elements, each sending its own file
+  altscore external-source-configs test-request <id> --input-keys '{}' \
+    --test-list '2=[{"tipo":"frente"},{"tipo":"reverso"}]' \
+    --test-part-file '2[0].0=./frente.jpg' --test-part-file '2[1].0=./reverso.jpg'`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := loadClient()
@@ -331,7 +340,7 @@ the input keys.`,
 			}
 
 			payload := map[string]any{"inputKeys": inputKeys}
-			docs, err := uploadTestDocuments(c, testFiles, cmd.ErrOrStderr())
+			docs, err := testFiles.build(c, cmd.ErrOrStderr())
 			if err != nil {
 				return err
 			}
@@ -353,7 +362,7 @@ the input keys.`,
 	}
 
 	cmd.Flags().StringVar(&inputKeysFlag, "input-keys", "", "inputKeys JSON object (or pipe via stdin)")
-	cmd.Flags().StringArrayVar(&testFiles, "test-file", nil, "<document>=<path>: send a local file as that declared document in this test only (repeatable)")
+	bindTestFileFlags(cmd, &testFiles, "<document>=<path>: send a local file as that declared document in this test only (repeatable)")
 	return cmd
 }
 
