@@ -1001,6 +1001,9 @@ already have a hand-assembled body and know exactly what you are sending.`
 
 	// --- Analytics (metrics, widgets, dashboards) ---
 	rootCmd.AddCommand(makeAnalyticsGroupCmd())
+
+	// --- Tenant data explorer ("Explorar mis datos", beta) ---
+	rootCmd.AddCommand(makeTenantDataExplorerGroupCmd())
 }
 
 // Execute runs the root command.
