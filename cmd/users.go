@@ -61,7 +61,7 @@ data_entry_admin). Roles have a level: a LOWER number is MORE privileged. You ca
 only assign or remove roles of lower privilege than your highest role (level
 strictly greater than yours): a System Admin (100) cannot give or take System
 Admin, a Maintainer (20) can. AltScore's internal roles (level below 100) are
-never assignable. You cannot remove yourself or a user with a role above yours.
+never assignable. Everything works as in the Hub's Settings -> Users.
 'altscore users roles' lists exactly what you can assign, and every refusal says
 which role was refused, your highest role, and who can do it instead.`,
 	}
@@ -232,7 +232,7 @@ func makeUsersResendInviteCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:     "resend-invite <user>",
 		Short:   "Send the invitation email again",
-		Long:    `Send the invitation email again to a user (id or email) who has not accepted it yet.`,
+		Long:    `Send the invitation email again to a user (id or email) who has not verified their account yet (the Hub's "Resend confirmation email").`,
 		Example: `  altscore users resend-invite ana@example.com`,
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -257,8 +257,9 @@ func makeUsersRemoveCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "remove <user>",
 		Short: "Remove a user from the tenant",
-		Long: `Remove a user (id or email) from the tenant. You cannot remove yourself,
-a user with a role above your own privilege, or the shared workflows service user.`,
+		Long: `Remove a user (id or email) from the tenant, as the Hub's "Delete user".
+Needs a user-manager role. Users hidden from the tenant and the shared workflows
+service user are out of reach.`,
 		Example: `  altscore users remove ana@example.com`,
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {

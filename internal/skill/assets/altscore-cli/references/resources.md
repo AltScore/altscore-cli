@@ -97,14 +97,14 @@ altscore users remove ana@example.com
 
 Writes need a person's credentials (personal API token; a tenant integration key gets 403
 `USER_MANAGEMENT_NEEDS_PERSONAL_TOKEN`) with a user-manager role (maintainer, sysadmin,
-superadmin, data_entry_admin). Users hidden from client admins are only reachable by maintainers.
+superadmin, data_entry_admin).
 Role levels: a lower number is more privileged. You can only assign or remove roles
 with a level STRICTLY greater than your highest role's (Frontegg strict role assignment):
 a System Admin (100) cannot give or take System Admin; a Maintainer (20) can. Roles below
 level 100 are AltScore-internal and never assignable. Every refusal (403
 `ROLE_ABOVE_CALLER_LEVEL`, `ROLE_NOT_ASSIGNABLE`, `USER_MANAGEMENT_FORBIDDEN`) names the
-refused role, your highest role and who can do it: relay that to the user verbatim. Also
-refused: removing yourself, a user more privileged than you, the shared workflows@ user.
+refused role, your highest role and who can do it: relay that to the user verbatim. It all behaves like
+the Hub's Settings -> Users; hidden users and the shared workflows@ user are out of reach.
 Inviting is outward-facing (it emails a real person): confirm the email and roles with
 the user before running it.
 
