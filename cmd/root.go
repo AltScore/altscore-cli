@@ -988,6 +988,7 @@ already have a hand-assembled body and know exactly what you are sending.`
 
 	registerTasksV2(rootCmd)
 	rootCmd.AddCommand(makeFilesGroupCmd())
+	rootCmd.AddCommand(makeUsersGroupCmd())
 
 	registerExternalSourceConfigs()
 

@@ -76,6 +76,31 @@ altscore deals update <id> --body '{"status": "approved", "riskRating": "B+"}'
 altscore deals delete <id>
 ```
 
+### Users (tenant members and roles)
+
+```bash
+# Users with their roles in this tenant and status (active | invited | disabled)
+altscore users list
+
+# Roles you can assign (level >= 100 and at or below your own); --all = whole catalogue
+altscore users roles
+
+# Invite with roles by name, key or id (repeat --role); Frontegg sends the email
+altscore users invite --email ana@example.com --role "Risk Manager" --role data_entry
+
+# Change roles, resend a pending invitation, remove (user = id or email)
+altscore users add-roles ana@example.com --role "Data Entry Admin"
+altscore users remove-roles ana@example.com --role data_entry
+altscore users resend-invite ana@example.com
+altscore users remove ana@example.com
+```
+
+Writes need a user-manager role (maintainer, sysadmin, superadmin, data_entry_admin).
+The server refuses (403) a role above your own privilege, any role below level 100,
+removing yourself, a user more privileged than you, and the shared workflows@ user.
+Inviting is outward-facing (it emails a real person): confirm the email and roles with
+the user before running it.
+
 ### Executions (read-only)
 
 ```bash
