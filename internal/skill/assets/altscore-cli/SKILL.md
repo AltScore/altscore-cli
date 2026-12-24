@@ -151,3 +151,4 @@ Load the file that matches the task:
 | Workflow output fields | [references/output-fields.md](references/output-fields.md) | the `w_` prefix envelope (`w_standard_exec_output`, `w_attachments`, ...) |
 | Alerts | [references/alerts.md](references/alerts.md) | policy alerts on borrowers |
 | Analytics | [references/analytics.md](references/analytics.md) | metrics, widgets, dashboards, filter helpers; provisioning + verify loop |
+| Tenant data explorer | [references/tenant-data-explorer.md](references/tenant-data-explorer.md) | "Explorar mis datos" (beta): choose exposed managed-db tables, browse rows (search/filter/sort/paging), distinct values, per-user column preferences, CSV/Excel export |
