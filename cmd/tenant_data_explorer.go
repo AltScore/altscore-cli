@@ -60,8 +60,11 @@ database answers 400 TENANT_DATABASE_NOT_PROVISIONED.
 
 Query shape shared by rows, distinct and export (camelCase JSON):
   search:  string                         case-insensitive substring over every column
-  filters: {<column>: {values?: [...], condition?: {op, value?}}}
-           values = set filter (null = blank; [] = no rows); both present = AND
+  filters: {<column>: {values?: [...], excludedValues?: [...], condition?: {op, value?},
+                       conditions?: [{op, value?}], join?: and|or}}
+           values = set filter (null = blank; [] = no rows); excludedValues = all but these
+           condition + conditions (max 5 in total) combine by join (default and;
+           one join per column); columns, values and conditions combine with AND
            op: contains | notContains | equals | notEquals | startsWith | endsWith
                | gt | gte | lt | lte | blank | notBlank
   sort:    [{column, direction: asc|desc}]`,

@@ -56,8 +56,13 @@ Query body (camelCase), shared by `rows`, `distinct` and `export`:
 }
 ```
 
-- `values` is a set filter (`null` = blank, `[]` = no rows); `values` plus
-  `condition` on one column = AND.
+- `values` is a set filter (`null` = blank, `[]` = no rows); `excludedValues`
+  keeps everything but those. Values and conditions on one column = AND.
+- Several conditions on one column: `condition` plus `conditions` (max 5 in
+  total), combined by `join` (`and` default, or `or`; one join per column).
+  E.g. `{"nombre": {"condition": {"op": "startsWith", "value": "Comercial"},
+  "conditions": [{"op": "startsWith", "value": "Bodega"}], "join": "or"}}`.
+  Columns always combine with AND.
 - `op`: `contains | notContains | equals | notEquals | startsWith | endsWith |
   gt | gte | lt | lte | blank | notBlank`.
 - Flags merge into `--body`: each flag set overrides its key (`--sort` replaces
