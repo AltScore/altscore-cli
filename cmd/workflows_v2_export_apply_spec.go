@@ -213,9 +213,15 @@ func exportedAliasRefs(rawNodes []any, refByAlias map[string]string) map[string]
 	return out
 }
 
-// rewriteAliasRefsForExport re-points the three reference forms a body can hold:
+// rewriteAliasRefsForExport re-points the four reference forms a body can hold:
 // task_outputs.<alias> anywhere (the generic pass apply also uses), entity.<alias>:
-// in a scoped reference, and a bare alias under taskAlias.
+// in a scoped reference, a bare alias under taskAlias, and node:<alias> under `ref`
+// (an end node's PDF attachment section or pdfConfig.separate entry; a `ref` without
+// the prefix is an End attachment id or "subflows", never a node).
+// The prefix an end node's PDF attachment ref uses to name a node's file (a source
+// report or a spreadsheet-builder workbook): "node:<alias>".
+const pdfAttachmentNodeRefPrefix = "node:"
+
 func rewriteAliasRefsForExport(o any, aliasToRef map[string]string) any {
 	rewriteTaskOutputsRefsDeep(o, aliasToRef, nil)
 	var walk func(any, string) any
@@ -225,6 +231,12 @@ func rewriteAliasRefsForExport(o any, aliasToRef map[string]string) any {
 			if key == "taskAlias" || key == "task_alias" {
 				if ref, ok := aliasToRef[t]; ok {
 					return ref
+				}
+				return t
+			}
+			if key == "ref" && strings.HasPrefix(t, pdfAttachmentNodeRefPrefix) {
+				if ref, ok := aliasToRef[strings.TrimPrefix(t, pdfAttachmentNodeRefPrefix)]; ok {
+					return pdfAttachmentNodeRefPrefix + ref
 				}
 				return t
 			}
