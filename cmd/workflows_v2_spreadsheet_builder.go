@@ -31,6 +31,7 @@ var (
 	spreadsheetColumnTotals = []string{"sum", "average", "count", "min", "max"}
 	batchRowsFilters        = []string{"all", "successful", "failed"}
 	batchResultsModes       = []string{"summary", "counts", "rows"}
+	spreadsheetFormats      = []string{"xlsx", "csv"}
 )
 
 func stringIn(list []string, s string) bool {
@@ -236,7 +237,7 @@ func spreadsheetBuilderProblems(task map[string]any) []string {
 	config, isObject := rawConfig.(map[string]any)
 	if !present || rawConfig == nil || !isObject {
 		return []string{"spreadsheetBuilderConfig is required for a spreadsheet-builder node " +
-			"({fileName, source: 'blocks'|'code'|'template', sheets: [{name, blocks: [...]}]})"}
+			"({fileName, format?: 'xlsx'|'csv', source: 'blocks'|'code'|'template', sheets: [{name, blocks: [...]}]})"}
 	}
 	source := "blocks"
 	if raw, has := config["source"]; has && raw != nil {
@@ -249,6 +250,7 @@ func spreadsheetBuilderProblems(task map[string]any) []string {
 
 	var problems []string
 	var keys []string
+	problems = append(problems, spreadsheetFormatProblems(config, source)...)
 	switch source {
 	case "code":
 		if code, _ := config["code"].(string); strings.TrimSpace(code) == "" {
@@ -360,6 +362,63 @@ func spreadsheetBuilderProblems(task map[string]any) []string {
 		problems = append(problems, fmt.Sprintf(
 			"'%s' is not one of this node's inputMappings (%s). rowsFrom / valueFrom / template.fileFrom name an "+
 				"inputMappings KEY, e.g. inputMappings {\"%s\": \"task_outputs.<ref>.rows\"}", key, have, key))
+	}
+	return problems
+}
+
+// format "csv" writes ONE plain table: blocks only, one sheet, table blocks, and no
+// column that needs a spreadsheet engine (total, formula).
+func spreadsheetFormatProblems(config map[string]any, source string) []string {
+	raw, present := config["format"]
+	if !present || raw == nil {
+		return nil
+	}
+	format, _ := raw.(string)
+	if !stringIn(spreadsheetFormats, format) {
+		return []string{fmt.Sprintf("format %v is not one of %s", raw, strings.Join(spreadsheetFormats, ", "))}
+	}
+	if format != "csv" {
+		return nil
+	}
+	if source != "blocks" {
+		return []string{fmt.Sprintf("format 'csv' is written from blocks only (source is '%s')", source)}
+	}
+	var problems []string
+	sheets := asSlice(config["sheets"])
+	if len(sheets) > 1 {
+		problems = append(problems, fmt.Sprintf("format 'csv' holds one sheet (got %d)", len(sheets)))
+	}
+	for si, rawSheet := range sheets {
+		sheet := asMap(rawSheet)
+		blocks := asSlice(sheet["blocks"])
+		// Mirrors the backend: several tables would write several headers into one file.
+		if len(blocks) != 1 {
+			problems = append(problems, fmt.Sprintf("sheet %d: format 'csv' holds exactly one table block (got %d blocks)", si+1, len(blocks)))
+		}
+		for bi, rawBlock := range blocks {
+			block := asMap(rawBlock)
+			where := fmt.Sprintf("sheet %d, block %d", si+1, bi+1)
+			blockType, _ := block["type"].(string)
+			if blockType == "" {
+				blockType = "table"
+			}
+			if blockType != "table" {
+				problems = append(problems, fmt.Sprintf("%s: format 'csv' takes table blocks only, not '%s'", where, blockType))
+				continue
+			}
+			if t, _ := block["title"].(string); t != "" {
+				problems = append(problems, fmt.Sprintf("%s: a CSV has no title line above its header (drop title)", where))
+			}
+			for ci, rawColumn := range asSlice(block["columns"]) {
+				column := asMap(rawColumn)
+				if t, _ := column["total"].(string); t != "" {
+					problems = append(problems, fmt.Sprintf("%s, column %d: a CSV has no total row (drop total)", where, ci+1))
+				}
+				if f, _ := column["formula"].(string); f != "" {
+					problems = append(problems, fmt.Sprintf("%s, column %d: a CSV has no formulas (drop formula)", where, ci+1))
+				}
+			}
+		}
 	}
 	return problems
 }

@@ -282,6 +282,13 @@ func preflightTasks(spec *composeSpec) error {
 					ref, problem,
 				)
 			}
+			if found := spreadsheetTableOptionsProblems(cfg, mappings); len(found) > 0 {
+				return fmt.Errorf(
+					"node ref=%q: spreadsheet-extraction %s. Run 'altscore workflows-v2 schema-guide "+
+						"tasks spreadsheet-extraction' for the table options",
+					ref, strings.Join(found, "; "),
+				)
+			}
 		case "spreadsheet-builder":
 			// BC saves this config unvalidated and refuses it at PUBLISH
 			// (SPREADSHEET_BUILDER_INVALID), so every problem is reported here in one pass.
@@ -1509,6 +1516,123 @@ func spreadsheetCellsProblem(cfg map[string]any) string {
 		}
 	}
 	return ""
+}
+
+var (
+	spreadsheetRowsOutputs = []string{"inline", "reference"}
+	spreadsheetValueOps    = []string{"count", "sum", "average", "min", "max", "first", "last"}
+	// The table-mode options; cells mode reads no rows, so none of them applies there.
+	spreadsheetTableOptionKeys = []string{"keepRows", "columnNames", "values", "rowsOutput"}
+)
+
+// spreadsheetTableOptionsProblems checks the table-mode options (keepRows, columnNames,
+// values, rowsOutput). BC validates them at RUN time only, like the rest of this config.
+// keepRows is a condition group, so it shares the conditional's operator check; a
+// valueType "variable" value names an inputMappings KEY of this node, never a path.
+func spreadsheetTableOptionsProblems(cfg map[string]any, mappings map[string]any) []string {
+	var present []string
+	for _, key := range spreadsheetTableOptionKeys {
+		if v, ok := sbValue(cfg, key); ok && v != nil {
+			present = append(present, key)
+		}
+	}
+	if len(present) == 0 {
+		return nil
+	}
+	if mode, _ := cfg["mode"].(string); mode == "cells" {
+		return []string{fmt.Sprintf("%s only apply in table mode (mode is 'cells')", strings.Join(present, ", "))}
+	}
+	var problems []string
+	if raw, ok := sbValue(cfg, "rowsOutput"); ok && raw != nil {
+		if s, _ := raw.(string); !stringIn(spreadsheetRowsOutputs, s) {
+			problems = append(problems, fmt.Sprintf("rowsOutput %v is not one of %s", raw, strings.Join(spreadsheetRowsOutputs, ", ")))
+		}
+	}
+	if raw, ok := sbValue(cfg, "columnNames"); ok && raw != nil {
+		names, isMap := raw.(map[string]any)
+		if !isMap {
+			problems = append(problems, `columnNames is an object {"<column in the file>": "<new name>"}`)
+		}
+		for _, original := range sortedMapKeys(names) {
+			if s, _ := names[original].(string); strings.TrimSpace(s) == "" {
+				problems = append(problems, fmt.Sprintf("columnNames[%q] needs a new name (a non-empty string)", original))
+			}
+		}
+	}
+	if raw, ok := sbValue(cfg, "values"); ok && raw != nil {
+		values, isList := raw.([]any)
+		if !isList {
+			problems = append(problems, "values is a list of {key, op, column}")
+		}
+		seen := map[string]bool{}
+		for i, rawValue := range values {
+			value, _ := rawValue.(map[string]any)
+			key, _ := value["key"].(string)
+			where := fmt.Sprintf("values[%d]", i)
+			if strings.TrimSpace(key) == "" {
+				problems = append(problems, where+" has no key (the name it is output under: values.<key>)")
+			} else if seen[key] {
+				problems = append(problems, fmt.Sprintf("values key %q appears twice", key))
+			}
+			seen[key] = true
+			op, _ := value["op"].(string)
+			if !stringIn(spreadsheetValueOps, op) {
+				problems = append(problems, fmt.Sprintf("%s.op %v is not one of %s", where, value["op"], strings.Join(spreadsheetValueOps, ", ")))
+			}
+			column, hasColumn := value["column"]
+			switch c := column.(type) {
+			case string:
+				if strings.TrimSpace(c) == "" {
+					problems = append(problems, where+".column is empty")
+				}
+			case []any:
+				if len(c) == 0 || countNonBlankStrings(c) != len(c) {
+					problems = append(problems, where+".column is a column name or a non-empty list of column names")
+				}
+			case nil:
+				if hasColumn || op != "count" {
+					problems = append(problems, where+".column names the column it reads (a list compares the columns in order, e.g. [\"year\", \"month\"])")
+				}
+			default:
+				problems = append(problems, where+".column is a column name or a list of column names")
+			}
+		}
+	}
+	if raw, ok := sbValue(cfg, "keepRows"); ok && raw != nil {
+		if err := validateConditionGroup(raw, "keepRows"); err != nil {
+			problems = append(problems, err.Error())
+		} else {
+			problems = append(problems, keepRowsVariableProblems(raw, "keepRows", mappings)...)
+		}
+	}
+	return problems
+}
+
+// A keepRows item compared against a variable reads it from this node's inputMappings,
+// so its value is a mapping KEY ("ultimo_mes"), not a task_outputs path.
+func keepRowsVariableProblems(node any, path string, mappings map[string]any) []string {
+	group := asMap(node)
+	if items, isGroup := group["items"]; isGroup {
+		var problems []string
+		for i, item := range asSlice(items) {
+			problems = append(problems, keepRowsVariableProblems(item, fmt.Sprintf("%s.items[%d]", path, i), mappings)...)
+		}
+		return problems
+	}
+	switch valueType, _ := group["valueType"].(string); valueType {
+	case "", "value":
+		return nil
+	case "variable":
+		name, _ := group["value"].(string)
+		if _, mapped := mappings[name]; mapped {
+			return nil
+		}
+		return []string{fmt.Sprintf("%s.value %q is not one of this node's inputMappings: with valueType 'variable' "+
+			"the value names an inputMappings KEY (e.g. inputMappings {\"ultimo\": \"custom.ultimo_mes\"} and value \"ultimo\")",
+			path, name)}
+	default:
+		return []string{fmt.Sprintf("%s.valueType %v is not 'value' or 'variable'", path, group["valueType"])}
+	}
 }
 
 // assetOperations is the asset node's operation vocabulary (borrower-central

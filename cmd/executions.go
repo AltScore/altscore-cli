@@ -546,7 +546,8 @@ Only the execution's own files. The files of its sub-flows stay on the sub-flow
 runs: list them with get-subflow-attachments.
 
 A file a spreadsheet-builder node generated is listed here with label = its
-file name, fileExtension = "xlsx" and metadata {kind: "generated-file", nodeId,
+file name, fileExtension = "xlsx" (or "csv" with spreadsheetBuilderConfig.format
+"csv") and metadata {kind: "generated-file", nodeId,
 workflowAttempt}. The files of a batch's post-processing flow are the
 attachments of THAT flow's run: pass the batch's postProcessing.executionId
 ('altscore execution-batches get <batch-id> | jq -r .postProcessing.executionId').

@@ -749,6 +749,30 @@ var residualSpecRefExcludedPaths = map[string]bool{
 	"sourcesConfig.transformers": true,
 }
 
+// Whole subtrees of literals: spreadsheet-extraction's table options hold column names
+// of the file (keepRows fields, columnNames keys and values, values[].column) and
+// inputMappings KEYS (a keepRows variable value), none of them a node reference. A
+// column is naturally named like the node that reads it ("ventas").
+var residualSpecRefExcludedSubtrees = []string{
+	"spreadsheetExtractionConfig.keepRows",
+	"spreadsheetExtractionConfig.columnNames",
+	"spreadsheetExtractionConfig.values",
+	"spreadsheetExtractionConfig.rowsOutput",
+	"spreadsheet_extraction_config.keep_rows",
+	"spreadsheet_extraction_config.column_names",
+	"spreadsheet_extraction_config.values",
+	"spreadsheet_extraction_config.rows_output",
+}
+
+func inResidualExcludedSubtree(path string) bool {
+	for _, prefix := range residualSpecRefExcludedSubtrees {
+		if path == prefix || strings.HasPrefix(path, prefix+".") || strings.HasPrefix(path, prefix+"[") {
+			return true
+		}
+	}
+	return false
+}
+
 func parentSegment(path string) string {
 	idx := strings.LastIndexByte(path, '.')
 	if idx < 0 {
@@ -810,7 +834,7 @@ func validateNoResidualSpecRefs(body map[string]any, refMap map[string]string, c
 			if bracket := strings.IndexByte(last, '['); bracket >= 0 {
 				last = last[:bracket]
 			}
-			if residualSpecRefExcludedFields[last] {
+			if residualSpecRefExcludedFields[last] || inResidualExcludedSubtree(path) {
 				return nil
 			}
 			if parent := parentSegment(path); parent != "" &&
