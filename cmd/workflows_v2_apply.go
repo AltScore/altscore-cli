@@ -131,7 +131,42 @@ End-node output (endConfig on the 'end' node):
     (at any depth) with its own, read where they are: no copy, no fixed
     attachments slot per child report. Absent means off; set it on a parent
     whose children produce reports. Read with
-    'altscore executions get-subflow-attachments <id>'.`,
+    'altscore executions get-subflow-attachments <id>'.
+
+PDF attachments ("Unificar todo en un solo PDF"; all fields optional, absent =
+today's behaviour):
+  - endConfig.attachments[].id: stable id (^[a-z][a-z0-9_]{0,39}$, unique in
+    the End). Required on an attachment a section or separate[] names, and on
+    every attachment when mergeAttachments is on.
+  - Sections in pdfConfig.sourcesConfig, placed where the file should appear:
+      {"type":"attachment","ref":"<attachment id | node:<ref>>","title"?,
+       "onMissing":"note|skip|fail","imageLayout":"one|two","page_break":true}
+      {"type":"subflowAttachments","ref":"subflows","workflowAliases"?:[...],
+       "subtitlePerChild":true,"onMissing":...,"imageLayout":...}
+      {"type":"separateFilesList","title"?}   lists the files delivered apart
+    node:<ref> is a source report or spreadsheet-builder node upstream of the
+    End; subflows needs includeSubflowAttachments. PDFs insert every page;
+    PNG/JPEG/WebP/GIF one or two per page; any other type only goes apart.
+    onMissing (default note): a missing file gets a notice page; skip omits
+    the section; fail fails the PDF. A file that came but cannot be inserted
+    is always delivered apart (never lost).
+  - pdfConfig.mergeAttachments: true delivers ONE PDF. Needs pdfConfig.enabled,
+    and every slot needs exactly one decision: a section (inside) or an entry
+    in pdfConfig.separate: [{"ref":"<slot ref>","listInReport":true}] (apart).
+    Without it a section inserts a COPY and the file still goes apart.
+  - 'workflows-v2 attachment-slots <alias>' lists the slots (ref, type,
+    insertable) of an End node.
+  - Limits per report: 25 MB per file, 60 MB in total, 400 pages, 100 images,
+    300 subflow files; over a total the run falls back to the normal report
+    with every file apart (MERGE_FALLBACK notice), or fails it with
+    pdfGenerationRequired. A merged PDF over 20 MB is not emailed (notice).
+  - Validation (apply, publish, lint). Errors: PDF_MERGE_REQUIRES_PDF,
+    PDF_ATTACHMENT_UNDECIDED, PDF_ATTACHMENT_DOUBLE_DECISION,
+    PDF_ATTACHMENT_NOT_INSERTABLE, PDF_ATTACHMENT_REF_UNKNOWN,
+    PDF_ATTACHMENT_ID_INVALID, PDF_ATTACHMENT_ID_DUPLICATE,
+    PDF_ATTACHMENT_SECTION_DUPLICATE. Warnings: PDF_ATTACHMENT_TYPE_UNKNOWN,
+    PDF_MERGE_EMAIL_SIZE, PDF_SUBFLOWS_ASYNC_BATCH.
+  Shape and defaults: 'altscore workflows-v2 schema-guide tasks end'.`,
 		Example: `  altscore workflows-v2 apply --body @scoring-pipeline.json
   altscore workflows-v2 apply --body @spec.json --publish          # create+publish OR update+publish
   altscore workflows-v2 apply --body @spec.json --dry-run
