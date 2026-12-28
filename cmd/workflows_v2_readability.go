@@ -144,7 +144,9 @@ func advisePDFSections(nodes []any, endTasks []map[string]any) []readabilityFind
 			if ref == "" || ref == "<nil>" {
 				ref = fmt.Sprintf("%s[%d]", kind, i)
 			}
-			if t, _ := sm["title"].(string); strings.TrimSpace(t) == "" {
+			// A file section titles itself (the attachment's label, the child's
+			// borrower, "Archivos entregados aparte"): no title is not a gap.
+			if t, _ := sm["title"].(string); strings.TrimSpace(t) == "" && !pdfFileSectionTypes[kind] {
 				untitled = append(untitled, ref)
 			}
 			if kind != "htmlBlock" {
@@ -281,4 +283,12 @@ func fetchWorkflowRules(c *client.Client, alias string) []any {
 		return nil
 	}
 	return rules
+}
+
+// The PDF sections that insert or list files instead of rendering data
+// (pdfConfig.mergeAttachments). Their title is optional by design.
+var pdfFileSectionTypes = map[string]bool{
+	"attachment":         true,
+	"subflowAttachments": true,
+	"separateFilesList":  true,
 }
