@@ -513,7 +513,8 @@ Re-run only the flow: 'altscore workflows-v2 batch post-process <id>'.`,
 Packages represent installable data source or workflow bundles
 available in the AltScore store. 'get' returns the envelope; 'content'
 returns the stored payload a package-io node reads at run time;
-'attachments' lists its files with download links.`,
+'attachments' lists its files with download links; 'upload'
+attaches a local file.`,
 		ResponseSchema: `  id, borrowerId, dealId, assetId, sourceId, alias, workflowId,
   label, contentType, tags, createdAt, ttl, hasAttachments, forcedStale`,
 		FilterHelp: `  borrower-id           Parent borrower ID
@@ -527,6 +528,7 @@ returns the stored payload a package-io node reads at run time;
 	})
 	pkGroup.AddCommand(makePkContentCmd())
 	pkGroup.AddCommand(makePkAttachmentsCmd())
+	pkGroup.AddCommand(makePkUploadCmd())
 
 	// --- Config/rules entities ---
 

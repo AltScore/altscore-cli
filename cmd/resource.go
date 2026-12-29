@@ -672,6 +672,19 @@ The file is sent as a multipart form upload to the document's attachment endpoin
 // factory, not a reader: the pipe is drained by the first attempt, so each attempt
 // needs its own pipe and its own open file.
 func multipartFileBody(filePath, field, filename string) (func() (io.Reader, error), string) {
+	return multipartFileBodyWithFields(filePath, field, filename, nil)
+}
+
+// multipartFileBodyWithFields is multipartFileBody plus plain form fields, written
+// before the file part in the order given.
+func multipartFileBodyWithFields(filePath, field, filename string, fields [][2]string) (func() (io.Reader, error), string) {
+	return multipartFileBodySized(filePath, field, filename, fields, -1)
+}
+
+// multipartFileBodySized sends exactly size bytes of the file when size >= 0: a file
+// that grew is cut at size, one that shrank fails the request, so a size checked
+// before the upload is the size that goes out.
+func multipartFileBodySized(filePath, field, filename string, fields [][2]string, size int64) (func() (io.Reader, error), string) {
 	boundaryWriter := multipart.NewWriter(io.Discard)
 	boundary := boundaryWriter.Boundary()
 	contentType := boundaryWriter.FormDataContentType()
@@ -693,13 +706,28 @@ func multipartFileBody(filePath, field, filename string) (func() (io.Reader, err
 
 		go func() {
 			defer f.Close()
+			for _, kv := range fields {
+				if err := w.WriteField(kv[0], kv[1]); err != nil {
+					pw.CloseWithError(err)
+					return
+				}
+			}
 			part, err := w.CreateFormFile(field, filename)
 			if err != nil {
 				pw.CloseWithError(err)
 				return
 			}
-			if _, err := io.Copy(part, f); err != nil {
+			var src io.Reader = f
+			if size >= 0 {
+				src = io.LimitReader(f, size)
+			}
+			n, err := io.Copy(part, src)
+			if err != nil {
 				pw.CloseWithError(err)
+				return
+			}
+			if size >= 0 && n != size {
+				pw.CloseWithError(fmt.Errorf("%s changed while uploading: expected %d bytes, read %d", filePath, size, n))
 				return
 			}
 			pw.CloseWithError(w.Close())
