@@ -138,3 +138,18 @@ func TestPackagesUploadDoesNotFallBackOnPermissionError(t *testing.T) {
 		t.Errorf("expected one request, got %d", calls)
 	}
 }
+
+func TestParsePkMetadataRefusesNullAndNonStrings(t *testing.T) {
+	for _, bad := range []string{`null`, `{"kind":null}`, `{"n":1}`, `[1]`, `nope`} {
+		if _, err := parsePkMetadata(bad); err == nil {
+			t.Errorf("expected %s to be refused", bad)
+		}
+	}
+	md, err := parsePkMetadata(`{"kind":"report"}`)
+	if err != nil || md["kind"] != "report" {
+		t.Fatalf("valid metadata: %v %v", md, err)
+	}
+	if md, err := parsePkMetadata("  "); err != nil || md != nil {
+		t.Fatalf("empty metadata should be absent: %v %v", md, err)
+	}
+}

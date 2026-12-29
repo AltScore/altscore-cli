@@ -132,9 +132,11 @@ func uploadPackageAttachment(c *client.Client, packageID, filePath, label string
 	}
 
 	fmt.Fprintf(stderr, "# uploading %s (%.1f MB)\n", name, float64(info.Size())/(1024*1024))
-	if err := c.PutSignedURL(signed.SignedURL, filePath, signed.ContentType); err != nil {
+	sent, err := c.PutSignedURL(signed.SignedURL, filePath, signed.ContentType)
+	if err != nil {
 		return nil, err
 	}
+	res.SizeBytes = sent
 
 	commit := map[string]any{"packageId": packageID, "attachmentFileName": signed.FileName, "label": label}
 	if metadata != nil {
@@ -191,11 +193,9 @@ fallback).`,
   altscore packages attachments <package-id>`,
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			var metadata map[string]string
-			if strings.TrimSpace(metadataJSON) != "" {
-				if err := json.Unmarshal([]byte(metadataJSON), &metadata); err != nil {
-					return fmt.Errorf("--metadata must be a JSON object of string values: %w", err)
-				}
+			metadata, err := parsePkMetadata(metadataJSON)
+			if err != nil {
+				return err
 			}
 			if label == "" {
 				base := filepath.Base(args[1])
@@ -215,4 +215,25 @@ fallback).`,
 	cmd.Flags().StringVar(&label, "label", "", "attachment label (default: file name without extension)")
 	cmd.Flags().StringVar(&metadataJSON, "metadata", "", "JSON object of string metadata, e.g. '{\"kind\":\"report\"}'")
 	return cmd
+}
+
+// parsePkMetadata reads --metadata: a JSON object whose values are all strings. A null
+// object or a null/non-string value is refused rather than silently stored as "".
+func parsePkMetadata(raw string) (map[string]string, error) {
+	if strings.TrimSpace(raw) == "" {
+		return nil, nil
+	}
+	var decoded map[string]any
+	if err := json.Unmarshal([]byte(raw), &decoded); err != nil || decoded == nil {
+		return nil, fmt.Errorf("--metadata must be a JSON object of string values, e.g. '{\"kind\":\"report\"}'")
+	}
+	metadata := make(map[string]string, len(decoded))
+	for k, v := range decoded {
+		s, ok := v.(string)
+		if !ok {
+			return nil, fmt.Errorf("--metadata %q must be a string, got %v", k, v)
+		}
+		metadata[k] = s
+	}
+	return metadata, nil
 }
