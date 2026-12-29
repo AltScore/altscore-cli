@@ -920,7 +920,7 @@ altscore execution-batches list --filter parent-execution-id=<parentExecutionId>
 
 Needs a Borrower Central that has these (a route that is not deployed answers 404/405 and the CLI says so). Field reference, always live: `altscore workflows-v2 schema-guide tasks spreadsheet-builder`, `... tasks batch-results`, `... schema-guide batchPolicy`.
 
-**`spreadsheet-builder`** builds ONE `.xlsx` and keeps it as an attachment of the execution. `spreadsheetBuilderConfig: {fileName, source: "blocks" (default) | "template" | "code", sheets: [{name, blocks: [...]}]}`.
+**`spreadsheet-builder`** builds ONE file and keeps it as an attachment of the execution. `spreadsheetBuilderConfig: {fileName, format: "xlsx" (default) | "csv", source: "blocks" (default) | "template" | "code", sheets: [{name, blocks: [...]}]}`. `format: "csv"` takes `source: "blocks"`, one sheet, `table` blocks only, and no column `total` or `formula`. `apply` refuses anything else.
 
 **Build the file natively; code is the exception.** The support team reads and edits blocks and templates in the Hub, and they cannot do that with Python. Pick the first that fits:
 
@@ -935,7 +935,7 @@ A sheet is a list of blocks written one under the other:
 | Block `type` | Takes | Writes |
 |---|---|---|
 | `fields` | `title?`, `rows: [{label, value \| valueFrom, type?, format?}]` | two columns, one row per field |
-| `table` | `title?`, `rowsFrom`, `columns`, `explodeField?`, `maxRows?` | a list of rows, or the `rows` reference of a `batch-results` node in `rows` mode (streamed, no limit) |
+| `table` | `title?`, `rowsFrom`, `columns`, `explodeField?`, `maxRows?` | a list of rows, or a `rows` reference (streamed, no limit): a `batch-results` node in `rows` mode or a `spreadsheet-extraction` with `rowsOutput: "reference"` |
 | `batch-results` | `batchFrom?` (default: the `batch` input), `columns`, `rowsFilter: all\|successful\|failed`, `includeInput?`, `includeStatus?` | EVERY row of a batch, streamed (200k rows cost what 200 do) |
 | `artifact` | `artifactAlias`, `columns` | the published rows of a table artifact |
 | `code` | `code` (xlsxwriter API; `wb`, `ws`, `row`, `inputs`) | whatever it draws. Last resort, see above |
@@ -1022,6 +1022,35 @@ altscore workflows-v2 spreadsheet upload-template ./Plantilla.xlsx
 
 - `todas` here is a second batch-results node in `rows` mode; `filas` streams every row into the `Detalle` sheet. Any of these tables works the same as a `table` block in `source: "blocks"` (`{"type": "table", "rowsFrom": "por_decision", "columns": [...]}`).
 - `objectName` / `fileLabel` come from uploading the `.xlsx` once: `altscore workflows-v2 spreadsheet upload-template ./Plantilla.xlsx` prints `{"objectName": "attachments/<tenant>/<uuid>.xlsx", "fileLabel": "Plantilla.xlsx"}`, exactly the two fields of `template`. It refuses anything but `.xlsx` and files over 25 MB before uploading; the worker refuses an `objectName` outside `attachments/<tenant>/`. Re-upload only when the template changes (each run makes a new object). `cell` is a defined name, `Sheet!B4` or `B4`.
+
+**A big file in, filtered rows out, uploaded over SFTP (no Python).** Read a large CSV from a URL, keep only the months after the last one sent, record the newest month, write the kept rows as CSV, store the file in a package and upload it. `ultimo_anio` / `ultimo_mes` are custom variables holding the last period sent. Table options are in node-contracts.md (`spreadsheet-extraction` in `table` mode, `package-io` / `sftp`):
+
+```json
+{"ref": "leer", "type": "spreadsheet-extraction", "label": "Leer CSV",
+ "inputMappings": {"ultimo_anio": "custom.ultimo_anio", "ultimo_mes": "custom.ultimo_mes"},
+ "spreadsheetExtractionConfig": {"fileUrl": "https://example.com/datos.csv",
+   "columnNames": {"ANIO": "anio", "MES": "mes"},
+   "keepRows": {"operator": "OR", "items": [
+     {"field": "anio", "operator": "greater_than", "value": "ultimo_anio", "valueType": "variable"},
+     {"operator": "AND", "items": [
+       {"field": "anio", "operator": "equals", "value": "ultimo_anio", "valueType": "variable"},
+       {"field": "mes", "operator": "greater_than", "value": "ultimo_mes", "valueType": "variable"}]}]},
+   "values": [{"key": "ultimo_periodo", "op": "max", "column": ["anio", "mes"]}],
+   "rowsOutput": "reference"}},
+{"ref": "csv", "type": "spreadsheet-builder", "label": "Armar CSV",
+ "inputMappings": {"filas": "task_outputs.leer.rows"},
+ "spreadsheetBuilderConfig": {"fileName": "datos.csv", "format": "csv",
+   "sheets": [{"name": "Datos", "blocks": [{"type": "table", "rowsFrom": "filas", "columns": "auto"}]}]}},
+{"ref": "guardar", "type": "package-io", "label": "Guardar archivo",
+ "inputMappings": {"archivo": "task_outputs.csv.fileUrl"},
+ "packageConfig": {"mode": "write", "scope": "tenant", "alias": "reporte-mensual",
+   "attachments": [{"token": "archivo", "encoding": "url", "optional": true, "multiple": false}]}},
+{"ref": "subir", "type": "sftp", "label": "Subir", "operation": "upload", "connectionId": "<id>",
+ "remotePath": "/entrada", "attachments": "{{task_outputs.guardar.attachments}}"}
+```
+
+- `task_outputs.leer.values.ultimo_periodo` is the newest period among the kept rows. `rowsPreview` shows the first rows while you author.
+- To upload several files, give the package several attachments (or `multiple: true`). The sftp `attachments` list carries all of them.
 
 **Code mode: only when blocks and templates cannot do it, or the user asks for code.** `source: "code"` draws the whole file with xlsxwriter's API (`wb`, plus `inputs` = the node's inputMappings values), and a `code` block draws inside one sheet (`ws`, `row` = its first free row). Typical legitimate case: a chart built from the run's data. Tell the user why it is code, and keep everything else in blocks:
 
