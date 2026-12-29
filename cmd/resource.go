@@ -678,6 +678,13 @@ func multipartFileBody(filePath, field, filename string) (func() (io.Reader, err
 // multipartFileBodyWithFields is multipartFileBody plus plain form fields, written
 // before the file part in the order given.
 func multipartFileBodyWithFields(filePath, field, filename string, fields [][2]string) (func() (io.Reader, error), string) {
+	return multipartFileBodySized(filePath, field, filename, fields, -1)
+}
+
+// multipartFileBodySized sends exactly size bytes of the file when size >= 0: a file
+// that grew is cut at size, one that shrank fails the request, so a size checked
+// before the upload is the size that goes out.
+func multipartFileBodySized(filePath, field, filename string, fields [][2]string, size int64) (func() (io.Reader, error), string) {
 	boundaryWriter := multipart.NewWriter(io.Discard)
 	boundary := boundaryWriter.Boundary()
 	contentType := boundaryWriter.FormDataContentType()
@@ -710,8 +717,17 @@ func multipartFileBodyWithFields(filePath, field, filename string, fields [][2]s
 				pw.CloseWithError(err)
 				return
 			}
-			if _, err := io.Copy(part, f); err != nil {
+			var src io.Reader = f
+			if size >= 0 {
+				src = io.LimitReader(f, size)
+			}
+			n, err := io.Copy(part, src)
+			if err != nil {
 				pw.CloseWithError(err)
+				return
+			}
+			if size >= 0 && n != size {
+				pw.CloseWithError(fmt.Errorf("%s changed while uploading: expected %d bytes, read %d", filePath, size, n))
 				return
 			}
 			pw.CloseWithError(w.Close())

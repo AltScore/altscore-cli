@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync/atomic"
 )
 
 // PutSignedURL streams a local file to a pre-signed storage URL (as handed out by
@@ -17,9 +18,15 @@ import (
 // next to a signature. contentType must be the one the URL was signed with.
 // ContentLength is set explicitly; an *os.File body would otherwise go out chunked,
 // which signed PUTs do not accept. Errors never carry the signed query string.
+//
+// Redirects are refused: following one would send the signed URL to the next host in
+// the Referer header and turn the PUT into a GET whose 200 looks like an upload.
+// The reported size is what the transport actually read from the body; a response that
+// arrives before the whole body was read is an error, not an upload.
 func (c *Client) PutSignedURL(signedURL, filePath, contentType string) (int64, error) {
 	redacted := redactQuery(signedURL)
-	var sent int64
+	var want int64
+	var read atomic.Int64
 
 	newRequest := func() (*http.Request, error) {
 		f, err := os.Open(filePath)
@@ -33,10 +40,11 @@ func (c *Client) PutSignedURL(signedURL, filePath, contentType string) (int64, e
 		}
 		// Send exactly the size read here, so the reported size is what storage got
 		// even if the file changes on disk mid-upload.
+		read.Store(0)
 		body := struct {
 			io.Reader
 			io.Closer
-		}{io.LimitReader(f, info.Size()), f}
+		}{&countingReader{r: io.LimitReader(f, info.Size()), n: &read}, f}
 		req, err := http.NewRequest(http.MethodPut, signedURL, body)
 		if err != nil {
 			f.Close()
@@ -44,15 +52,18 @@ func (c *Client) PutSignedURL(signedURL, filePath, contentType string) (int64, e
 		}
 		req.ContentLength = info.Size()
 		req.Header.Set("Content-Type", contentType)
-		sent = info.Size()
+		want = info.Size()
 		return req, nil
 	}
+
+	hc := *c.HTTPClient
+	hc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 
 	if c.Verbose {
 		fmt.Fprintf(os.Stderr, "PUT %s\n", redacted)
 	}
 
-	resp, err := send(c.HTTPClient, newRequest)
+	resp, err := send(&hc, newRequest)
 	if err != nil {
 		return 0, redactURLError(err, signedURL, redacted)
 	}
@@ -61,7 +72,21 @@ func (c *Client) PutSignedURL(signedURL, filePath, contentType string) (int64, e
 	if resp.StatusCode >= 300 {
 		return 0, fmt.Errorf("storage refused the upload (HTTP %d): %s", resp.StatusCode, strings.TrimSpace(string(body)))
 	}
-	return sent, nil
+	if got := read.Load(); got != want {
+		return 0, fmt.Errorf("upload to %s incomplete: storage answered after %d of %d bytes", redacted, got, want)
+	}
+	return want, nil
+}
+
+type countingReader struct {
+	r io.Reader
+	n *atomic.Int64
+}
+
+func (c *countingReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.n.Add(int64(n))
+	return n, err
 }
 
 // redactQuery drops the query string, which is where a signed URL keeps its credential.

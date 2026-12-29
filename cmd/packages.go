@@ -162,7 +162,7 @@ func uploadPackageAttachmentDirect(c *client.Client, res *pkUploadResult, filePa
 			name, float64(res.SizeBytes)/(1024*1024))
 	}
 	fmt.Fprintf(stderr, "# %s: file type not accepted by the signed upload, using the direct upload\n", name)
-	newBody, contentType := multipartFileBodyWithFields(filePath, "file", name, [][2]string{{"label", res.Label}})
+	newBody, contentType := multipartFileBodySized(filePath, "file", name, [][2]string{{"label", res.Label}}, res.SizeBytes)
 	path := fmt.Sprintf("/v1/stores/packages/%s/attachments/upload", res.PackageID)
 	if _, _, err := c.DoRaw("POST", "borrower_central", path, newBody, contentType); err != nil {
 		return nil, err

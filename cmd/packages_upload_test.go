@@ -153,3 +153,25 @@ func TestParsePkMetadataRefusesNullAndNonStrings(t *testing.T) {
 		t.Fatalf("empty metadata should be absent: %v %v", md, err)
 	}
 }
+
+func TestMultipartFileBodySizedSendsExactlyTheCheckedSize(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "d.tsv")
+	os.WriteFile(path, []byte("0123456789"), 0o600)
+
+	newBody, _ := multipartFileBodySized(path, "file", "d.tsv", nil, 4)
+	r, _ := newBody()
+	b, err := io.ReadAll(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), "\r\n0123\r\n") || strings.Contains(string(b), "01234") {
+		t.Fatalf("grown file not cut at the checked size: %q", b)
+	}
+
+	newBody, _ = multipartFileBodySized(path, "file", "d.tsv", nil, 20)
+	r, _ = newBody()
+	if _, err := io.ReadAll(r); err == nil || !strings.Contains(err.Error(), "changed while uploading") {
+		t.Fatalf("shrunk file must fail, got %v", err)
+	}
+}
