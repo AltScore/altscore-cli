@@ -672,6 +672,12 @@ The file is sent as a multipart form upload to the document's attachment endpoin
 // factory, not a reader: the pipe is drained by the first attempt, so each attempt
 // needs its own pipe and its own open file.
 func multipartFileBody(filePath, field, filename string) (func() (io.Reader, error), string) {
+	return multipartFileBodyWithFields(filePath, field, filename, nil)
+}
+
+// multipartFileBodyWithFields is multipartFileBody plus plain form fields, written
+// before the file part in the order given.
+func multipartFileBodyWithFields(filePath, field, filename string, fields [][2]string) (func() (io.Reader, error), string) {
 	boundaryWriter := multipart.NewWriter(io.Discard)
 	boundary := boundaryWriter.Boundary()
 	contentType := boundaryWriter.FormDataContentType()
@@ -693,6 +699,12 @@ func multipartFileBody(filePath, field, filename string) (func() (io.Reader, err
 
 		go func() {
 			defer f.Close()
+			for _, kv := range fields {
+				if err := w.WriteField(kv[0], kv[1]); err != nil {
+					pw.CloseWithError(err)
+					return
+				}
+			}
 			part, err := w.CreateFormFile(field, filename)
 			if err != nil {
 				pw.CloseWithError(err)

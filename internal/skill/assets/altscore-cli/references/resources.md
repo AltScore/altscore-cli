@@ -173,6 +173,7 @@ altscore packages list --filter borrower-id=<id> | jq -r '.[] | "\(.id)\t\(.alia
 altscore packages get <id>            # envelope: alias, borrowerId, sourceId, tags, contentType
 altscore packages content <id>        # the stored payload a package-io node reads: real field names and values
 altscore packages attachments <id>    # its files with signed links (what a package-io read with includeAttachments returns)
+altscore packages upload <id> <path>  # attach a local file (signed URL, no size limit; --label, --metadata)
 ```
 
 Before authoring a rule or a custom variable over a package, run `packages content` on the test borrower's package: the field names in a brief are a description, the content is the contract. A field the brief names and the content lacks is a question for the user, not a fallback in Python.
