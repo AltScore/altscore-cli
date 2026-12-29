@@ -167,8 +167,12 @@ func makeFilesGroupCmd() *cobra.Command {
 		Short: "Upload files that workflows receive as inputs (file-ref)",
 		Long: `A v2 workflow input declared {"type": "string", "format": "file-ref"} receives a FILE:
 its value is the reference the attachments upload returns (attachments/<tenant>/...),
-which never expires, unlike a signed URL. The reading nodes (document-extraction's
-documentUrl, spreadsheet-extraction's fileUrl) read it from storage.
+which never expires, unlike a signed URL. Map it into any node field that takes a
+file: document-extraction documentUrl, spreadsheet-extraction fileUrl,
+spreadsheet-builder template fileFrom, package-io write attachments, contact and
+End emailReport attachments, End attachments (type url), http documents[].url and
+multipart file.url, sftp upload attachmentId. Nodes read it from storage, and only
+from the run's own tenant (another tenant's file is FILE_REF_NOT_FOUND).
 
   upload   upload local files; prints one {fileRef, fileName, contentType, sizeBytes} each
 
