@@ -137,7 +137,8 @@ PDF attachments ("Unificar todo en un solo PDF"; all fields optional, absent =
 today's behaviour):
   - endConfig.attachments[].id: stable id (^[a-z][a-z0-9_]{0,39}$, unique in
     the End). Required on an attachment a section or separate[] names, and on
-    every attachment when mergeAttachments is on.
+    every attachment when mergeAttachments is on. A file-ref input goes in
+    directly: {"id":"cedula","type":"url","url":"{{inputs.cedula}}"}.
   - Sections in pdfConfig.sourcesConfig, placed where the file should appear:
       {"type":"attachment","ref":"<attachment id | node:<ref>>","title"?,
        "onMissing":"note|skip|fail","imageLayout":"one|two","page_break":true}
